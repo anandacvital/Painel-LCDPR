@@ -176,7 +176,7 @@ function planoDeAcao(d: DadosPlanejamentoProjecao): string[] {
   const economiaSel = d.base.reduce((s, b) => s + melhorImposto(b.irpf) - melhorImposto((porCpf(d.comSelecionados, b.cpf) ?? b).irpf), 0);
   if (d.selecionados.length) {
     acoes.push(`Negociar com os fornecedores o pagamento dos ${d.selecionados.length} título(s) selecionados (${formatarReais(sel)}) até ${fim}, com nota fiscal em nome do produtor (ou do condomínio, com rateio) e comprovante bancário. ${economiaSel > 0 ? `Economia estimada: ${formatarReais(economiaSel)}.` : 'Hoje isso NÃO reduz o IRPF estimado (veja o ponto de equilíbrio de cada CPF): só vale se houver motivo econômico.'}`);
-    acoes.push('Confirmar o caixa: os pagamentos antecipados saem do caixa de dezembro (ver "Caixa mês a mês" no relatório de projeção).');
+    acoes.push('Confirmar o caixa: os pagamentos antecipados saem do caixa de dezembro (ver "Caixa mês a mês" na tela das Projeções).');
   } else if (d.candidatos.length) {
     acoes.push(`Avaliar as ${d.candidatos.length} despesa(s) de jan–fev/${d.ano + 1} (${formatarReais(soma(d.candidatos))}) e marcar na tela as que têm motivo econômico para pagar até ${fim}.`);
   }

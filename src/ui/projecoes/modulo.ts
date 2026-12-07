@@ -11,6 +11,7 @@
  * 3. vê o caixa mês a mês, o IRPF projetado por CPF e os títulos em atraso.
  * Os cálculos estão em domain/projecao.ts; os blocos que também vão para o PDF, em report/projecao.ts.
  */
+import { ligarSeletorOrientacao, seletorOrientacao } from '../../report/impressao';
 import { formatarReais, type Centavos } from '../../domain/dinheiro';
 import { formatarCpfCnpj } from '../../domain/documentos';
 import { AVISO_ESTIMATIVA } from '../../domain/irpf';
@@ -204,6 +205,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       <label class="interruptor"><input type="checkbox" data-chave="incluirAtrasados" ${cfg.incluirAtrasados ? 'checked' : ''} /><span>Incluir atrasados</span></label>
       <label class="interruptor"><input type="checkbox" data-chave="incluirProvisoes" ${cfg.incluirProvisoes ? 'checked' : ''} /><span>Incluir provisões (PR)</span></label>
       <label class="interruptor"><input type="checkbox" data-chave="incluirFiliaisFora" ${cfg.incluirFiliaisFora ? 'checked' : ''} /><span>Simular filiais fora do livro caixa</span></label>
+      ${seletorOrientacao()}
       <button type="button" class="botao botao-imprimir" data-imprimir-projecao>${iconeImpressora}Imprimir projeção</button>
       <button type="button" class="botao botao-imprimir" data-imprimir-planejamento>${iconeImpressora}Imprimir planejamento IRPF</button>
       <button type="button" class="botao-sec" data-csv-projecao>Baixar títulos (CSV)</button>
@@ -217,12 +219,14 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       ${cartaoKpi({ rotulo: `Caixa da atividade em dez/${ano}`, valor: ultimoAno?.saldoAtividade ?? null, tom: (ultimoAno?.saldoAtividade ?? 0) < 0 ? 'negativo' : 'positivo', texto: 'acumulado desde 1º de janeiro, a partir de zero' })}
     </div>
     ${estado.lista ? blocoListaTitulos(estado.lista, parcelasSel, cfg, estado.antecipar, podeAntecipar ? mesAntecipacao : null, irpfsBase, irpfs, ano) : ''}
-    <section class="card grafico-card">
-      <h3>Caixa mês a mês: realizado e projetado</h3>
+    ${/* Pedido da Ananda (07/12/2026): o caixa mês a mês deixava a tela extensa demais. Fica num bloco
+       FECHADO (abre se precisar) e saiu do relatório impresso. */ ''}
+    <details class="card grafico-card" data-bloco="caixa-mensal">
+      <summary><strong>Caixa mês a mês (gráfico e tabela)</strong> <span class="ajuda">clique para abrir</span></summary>
       <p class="ajuda">Barras cheias = LCDPR (realizado); barras claras = títulos do Protheus (projetado). Linhas: caixa acumulado da atividade rural e caixa total (com empréstimos e aplicações).</p>
       <div class="grafico" id="g-projecao" data-grafico style="height:340px" role="img" aria-label="Caixa mês a mês"></div>
-    </section>
-    <details class="card" data-bloco="mensal" open><summary><strong>Tabela mês a mês</strong></summary>${tabelaMensalProjecao(caixa.meses)}</details>
+      ${tabelaMensalProjecao(caixa.meses)}
+    </details>
     <section class="card">
       <h2>IRPF da atividade rural projetado para ${ano}</h2>
       <p class="nota-ano-civil">${iconeInfo}${esc(AVISO_ESTIMATIVA)} O prejuízo de anos anteriores é o mesmo informado na aba Planejamento IRPF do Painel. IRPF é por CPF (Lei nº 8.023/1990, art. 13): no condomínio cada um tributa a sua parte.</p>
@@ -234,7 +238,12 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
     ${blocoForaDaProjecao(dist, produtores)}
   `;
 
-  desenharGraficoProjecao(raiz.querySelector<HTMLElement>('#g-projecao')!, caixa.meses);
+  // O gráfico só é desenhado com o bloco aberto (fechado, ele não tem tamanho).
+  const blocoCaixa = raiz.querySelector<HTMLDetailsElement>('details[data-bloco="caixa-mensal"]')!;
+  const desenharCaixa = (): void => {
+    if (blocoCaixa.open) desenharGraficoProjecao(raiz.querySelector<HTMLElement>('#g-projecao')!, caixa.meses);
+  };
+  blocoCaixa.addEventListener('toggle', desenharCaixa);
   ligarImportacao(raiz, estado, listaProdutores, redesenhar);
 
   // ---- Eventos -----------------------------------------------------------------------
@@ -285,6 +294,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       estado.blocos[d.dataset.bloco!] = d.open;
     });
   });
+  desenharCaixa();
   raiz.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-proj]').forEach((s) => {
     s.addEventListener('change', () => {
       if (s.dataset.proj === 'produtor') estado.produtor = s.value;
@@ -368,6 +378,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       nomes: produtores,
     };
   };
+  ligarSeletorOrientacao(raiz);
   raiz.querySelector<HTMLButtonElement>('[data-imprimir-planejamento]')?.addEventListener('click', () => imprimirPlanejamentoProjecao(dadosPlanejamento()));
   raiz.querySelector<HTMLButtonElement>('[data-imprimir-selecionados]')?.addEventListener('click', () => imprimirSelecionados(dadosPlanejamento()));
   raiz.querySelector<HTMLButtonElement>('[data-imprimir-projecao]')?.addEventListener('click', () => {

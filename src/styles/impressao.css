@@ -547,7 +547,82 @@
 .rel-real-x-20 small {
   color: var(--gp-texto-suave);
 }
-.rel-real-x-20 th:first-child,
-.rel-real-x-20 td:first-child {
-  width: 22%;
+.rel-real-x-20 th,
+.rel-real-x-20 td {
+  padding: 2pt 3pt;
+}
+.rel-real-x-20 thead th {
+  white-space: normal;
+  letter-spacing: 0;
+}
+
+/* ===================================================================
+ * ORIENTAÇÃO E LETRA (pedido da Ananda, 07/12/2026: "ficou muito pequena a escrita no retrato")
+ * Retrato: letra base maior. Paisagem: a área de desenho fica com a largura útil do A4 deitado
+ * (297 − 2 × 12 mm) e a letra cresce mais, porque sobra espaço para as colunas.
+ * =================================================================== */
+#area-impressao.paisagem {
+  width: 273mm;
+}
+.rel-orientacao-paisagem {
+  page: paisagem;
+}
+.relatorio.rel-orientacao-retrato {
+  font-size: 10.5pt;
+}
+.relatorio.rel-orientacao-retrato .rel-tabela {
+  font-size: 9.5pt;
+}
+.relatorio.rel-orientacao-retrato .rel-tabela thead th,
+.relatorio.rel-orientacao-retrato .rel-nota,
+.relatorio.rel-orientacao-retrato .rel-legenda {
+  font-size: 8.5pt;
+}
+.relatorio.rel-orientacao-paisagem {
+  font-size: 11.5pt;
+}
+.relatorio.rel-orientacao-paisagem .rel-tabela {
+  font-size: 10.5pt;
+}
+.relatorio.rel-orientacao-paisagem .rel-tabela thead th,
+.relatorio.rel-orientacao-paisagem .rel-nota,
+.relatorio.rel-orientacao-paisagem .rel-legenda {
+  font-size: 9pt;
+}
+/* Tabelas largas (quadro real x 20%, razões, projeção mês a mês) mantêm a letra própria no retrato:
+   com valores na casa dos milhões, letra maior estouraria os 182 mm úteis. */
+.relatorio.rel-orientacao-retrato .rel-real-x-20 {
+  font-size: 7.5pt;
+}
+.relatorio.rel-orientacao-retrato .rel-real-x-20 thead th {
+  font-size: 6.5pt;
+}
+.relatorio.rel-orientacao-paisagem .rel-real-x-20 {
+  font-size: 10pt;
+}
+.relatorio .rel-razao {
+  font-size: 7.5pt;
+}
+.relatorio.rel-orientacao-paisagem .rel-razao {
+  font-size: 8.5pt;
+}
+
+/* Seletor de papel na tela (menu de impressão e barras das Projeções). */
+.seletor-orientacao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-2);
+  align-items: center;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.seletor-orientacao legend {
+  float: left;
+  margin-right: var(--esp-2);
+  font-weight: 600;
+}
+.relatorio.rel-orientacao-paisagem .tabela-projecao,
+.relatorio.rel-orientacao-paisagem .irpf-projetado .tabela {
+  font-size: 8.5pt;
 }

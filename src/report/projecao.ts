@@ -161,12 +161,9 @@ export function htmlRelatorioProjecao(d: DadosRelatorioProjecao): string {
     <p class="rel-aviso">${esc(AVISO_PROJECAO)}</p>
     <ul class="rel-premissas">${d.premissas.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
     ${d.avisos.length ? `<ul class="rel-avisos">${d.avisos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${/* Caixa mês a mês (gráfico e tabela) saiu do impresso a pedido da Ananda (07/12/2026: "ficou muito extenso");
+       continua na tela das Projeções. */ ''}
     <section class="rel-bloco">
-      <h2>Caixa mês a mês</h2>
-      <div class="grafico" id="rel-proj-grafico" data-grafico style="height:300px"></div>
-      ${tabelaMensalProjecao(d.meses)}
-    </section>
-    <section class="rel-bloco rel-nova-pagina">
       <h2>IRPF da atividade rural projetado (por CPF)</h2>
       <p class="ajuda">${esc(AVISO_ESTIMATIVA)}</p>
       ${d.irpf.map(blocoIrpfProjetado).join('')}
@@ -179,8 +176,5 @@ export function htmlRelatorioProjecao(d: DadosRelatorioProjecao): string {
 }
 
 export function imprimirProjecao(d: DadosRelatorioProjecao): void {
-  imprimir(htmlRelatorioProjecao(d), `projecao-lcdpr-protheus-${d.ano}-${slug(d.rotuloProdutor)}`, (area) => {
-    const el = area.querySelector<HTMLElement>('#rel-proj-grafico');
-    if (el) desenharGraficoProjecao(el, d.meses);
-  });
+  imprimir(htmlRelatorioProjecao(d), `projecao-lcdpr-protheus-${d.ano}-${slug(d.rotuloProdutor)}`);
 }

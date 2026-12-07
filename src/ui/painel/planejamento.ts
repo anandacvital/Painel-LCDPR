@@ -14,6 +14,7 @@
  * Os cálculos ficam em domain/planejamento.ts (sem tela). Aqui só se desenha
  * e se guardam os valores digitados (em EstadoPlano, que sobrevive à troca de aba).
  */
+import { ligarSeletorOrientacao, seletorOrientacao } from '../../report/impressao';
 import { formatarReais, lerReais, reaisParaCampo, type Centavos } from '../../domain/dinheiro';
 import { formatarCpfCnpj } from '../../domain/documentos';
 import { AVISO_ESTIMATIVA, PERCENTUAL_PRESUMIDO, textoMemoriaImposto } from '../../domain/irpf';
@@ -355,6 +356,7 @@ export function abaPlanejamento(raiz: HTMLElement, analises: readonly ResultadoA
       <div class="cabecalho-aba plano-topo">
         <p class="ajuda">Compare as duas formas de apurar o IRPF da atividade rural, projete o ano e simule decisões antes de 31/12. ${planos.length > 1 ? `Cada produtor é calculado separadamente (art. 13). Imposto estimado somado: <strong class="num">${formatarReais(total)}</strong>.` : ''}</p>
         <div class="plano-botoes">
+          ${seletorOrientacao()}
           <button type="button" class="botao-sec" data-imprimir-plano>${iconeImpressora}Imprimir planejamento</button>
           <button type="button" class="botao-sec" data-imprimir-dirpf="">${iconeImpressora}Imprimir ficha DIRPF</button>
         </div>
@@ -406,6 +408,7 @@ export function abaPlanejamento(raiz: HTMLElement, analises: readonly ResultadoA
       e.usarProjecao = (ev.target as HTMLInputElement).checked;
       desenhar();
     });
+    ligarSeletorOrientacao(raiz);
     raiz.querySelector<HTMLButtonElement>('[data-imprimir-plano]')?.addEventListener('click', () => imprimirPlanejamento(v, planos, e));
     // Ficha DIRPF: vazio = todos os produtores (um por página); com CPF = só aquele.
     raiz.querySelectorAll<HTMLButtonElement>('[data-imprimir-dirpf]').forEach((b) => {

@@ -291,9 +291,9 @@ describe('quadro resultado real x 20% lado a lado', () => {
     const html = quadroRealX20([{ nome: 'A', irpf: a }, { nome: 'B', irpf: b }]);
     expect(html).toContain('Resultado real (art. 4º)');
     expect(html).toContain('20% da receita bruta (art. 5º)');
-    expect(html).toContain(formatarReais(a.real.impostoEstimado));
-    expect(html).toContain(formatarReais(b.presumido.impostoEstimado));
+    expect(html).toContain(formatarReais(a.real.impostoEstimado).replace('R$ ', ''));
+    expect(html).toContain(formatarReais(b.presumido.impostoEstimado).replace('R$ ', ''));
     expect(html.match(/rel-melhor/g)).toHaveLength(2);
-    expect(html).toContain('Total (cada CPF calculado separadamente, art. 13)');
+    expect(html).toContain('Total geral (imposto de cada CPF calculado separadamente, art. 13)');
   });
 });

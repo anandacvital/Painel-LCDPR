@@ -26,7 +26,7 @@ import type { ResultadoAnalise, Semaforo } from '../../parser/modelo';
 import { liberarGraficos } from '../graficos/echarts';
 import { esc } from '../html';
 import { iconeAlerta, iconeFechar, iconeImpressora, iconeInfo } from '../icones';
-import { imprimirExecutivo } from '../../report/impressao';
+import { imprimirExecutivo, ligarSeletorOrientacao, seletorOrientacao } from '../../report/impressao';
 import { imprimirRazao, TITULO_RAZAO, type TipoRazao } from '../../report/razoes';
 import { abaComparativo, abaFluxoCaixa, abaImoveis, abaReceitasDespesas, abaVisaoExecutiva } from './abasGraficas';
 import { detectarPrevia, montarVisao, rotuloFiltro, textoComparacao, TODOS, type Visao } from './contexto';
@@ -229,6 +229,7 @@ export function montarPainel(raiz: HTMLElement, analises: readonly ResultadoAnal
                 <label><input type="radio" name="modo-relatorio" value="unificado" ${estado.modoRelatorio === 'unificado' ? 'checked' : ''} data-modo-relatorio> Unificado <small>um relatório, com o produtor em cada lançamento</small></label>
                 <label><input type="radio" name="modo-relatorio" value="separado" ${estado.modoRelatorio === 'separado' ? 'checked' : ''} data-modo-relatorio> Separado <small>um relatório por produtor, cada um em nova página</small></label>
               </fieldset>` : ''}
+            ${seletorOrientacao()}
             <button type="button" role="menuitem" data-imprimir="completo"><strong>Relatório completo</strong><small>todas as abas, menos o Detalhamento</small></button>
             <button type="button" role="menuitem" data-imprimir="executivo"><strong>Relatório executivo</strong><small>indicadores, gráficos e destaques</small></button>
             <div class="item-livro">
@@ -381,6 +382,7 @@ export function montarPainel(raiz: HTMLElement, analises: readonly ResultadoAnal
         .filter((x): x is Visao => x !== null)
         .sort((x, y) => x.rotulo.localeCompare(y.rotulo, 'pt-BR'));
     };
+    ligarSeletorOrientacao(raiz);
     raiz.querySelector<HTMLButtonElement>('[data-imprimir="executivo"]')?.addEventListener('click', () => {
       if (menu) menu.open = false;
       imprimirExecutivo(visoesParaImprimir());
