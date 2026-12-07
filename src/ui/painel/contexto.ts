@@ -171,7 +171,12 @@ function recortarPeriodo(
   const faltando: string[] = [];
   for (const a of arquivos.values()) {
     const cpf = a.abertura?.cpf;
-    const semAno = anos.filter((x) => !lista.some((r) => r.arquivo.anoBase === x.ano && r.arquivo.abertura?.cpf === cpf)).map((x) => x.ano);
+    // Só os anos que o período realmente mostra: se nenhum arquivo chega a um ano
+    // (ex.: safra cortada em dezembro), avisar "falta o arquivo" contradiz o aviso de corte.
+    const semAno = anos
+      .filter((x) => `${x.ano}-01` <= ultimoCoberto)
+      .filter((x) => !lista.some((r) => r.arquivo.anoBase === x.ano && r.arquivo.abertura?.cpf === cpf))
+      .map((x) => x.ano);
     if (semAno.length) faltando.push(`${a.abertura?.nome ?? a.nomeArquivo} não tem arquivo de ${semAno.join(' e ')}: os meses desse ano aparecem sem os lançamentos dele.`);
   }
   return {

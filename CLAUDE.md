@@ -239,3 +239,6 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   somava os produtores). Ano com um produtor em prévia e outro completo: a visão não é prévia (aviso por produtor).
   Impressão: nada pode passar dos 182 mm úteis do A4 (senão o Chrome reduz a página e os gráficos invadem o vizinho);
   no relatório completo `.duas-colunas` vira uma coluna e os 5 KPIs usam `minmax(0, 1fr)`.
+- 07/12/2026: checkup antes dos relatórios (fase 14). Totais de todos os relatórios conferidos contra os TXT de exemplo.
+  `tfoot` dos relatórios vira grupo comum de linhas (total uma vez só, não em cada página). Aviso "não tem arquivo de AAAA"
+  só para anos que o período realmente mostra (até o último mês carregado).

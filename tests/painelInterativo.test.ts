@@ -67,6 +67,17 @@ describe('Visão por safra e período livre', () => {
     expect(v.avisosPeriodo.join(' ')).toMatch(/cortado/);
   });
 
+  it('safra de um produtor sem arquivo do ano seguinte: avisa só o corte, sem contradição', () => {
+    const cpf2 = analises[3]!.arquivo.abertura!.cpf;
+    const v = montarVisao(analises, cpf2, 2026, { criterio: 'somar', periodo: periodoSafra(2025, 7) })!;
+    const avisos = v.avisosPeriodo.join(' ');
+    expect(avisos).toMatch(/cortado/);
+    expect(avisos).not.toMatch(/não tem arquivo de 2026/);
+    // Consolidado: o outro produtor chega a 2026, então o aviso de arquivo faltando continua.
+    const todos = montarVisao(analises, 'todos', 2026, { criterio: 'somar', periodo: periodoSafra(2025, 7) })!;
+    expect(todos.avisosPeriodo.join(' ')).toMatch(/não tem arquivo de 2026/);
+  });
+
   it('período livre usa os meses escolhidos', () => {
     const v = montarVisao(analises, cpf1, 2025, { criterio: 'somar', periodo: { tipo: 'livre', inicio: '2024-11', fim: '2025-02' } })!;
     expect(v.meses.map((m) => m.mes)).toEqual(['2024-11', '2024-12', '2025-01', '2025-02']);

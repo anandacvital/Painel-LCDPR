@@ -151,8 +151,19 @@ _Última atualização: 28/11/2026 (revisão geral)_
 - Validador: novas regras (linhas em branco no fim, hierarquia 0045, situação especial, versão do leiaute,
   20% com prejuízo, condomínio acima de 100%, CNPJ alfanumérico). 197 testes.
 
+### Checkup antes dos relatórios (branch `fase-14-checkup-relatorios`, 07/12/2026)
+- Main conferida: build, typecheck, sigilo e testes verdes; deploy do GitHub Pages da última versão com sucesso.
+- Painel rodado com os 5 TXT de exemplo (Playwright): todas as abas x 2024/2025/2026 x produtores; nenhum erro de tela.
+- Totais conferidos por um script independente lendo os TXT: receita, despesa, resultado, saldo de cada Q100, Q200 e
+  QTD_LIN; relatório executivo, ficha DIRPF (20% e real, prejuízo compensado), Livro Caixa de abril e safra 2025/26 batem.
+- Corrigido: Livro Caixa e razões repetiam a linha de TOTAL no pé de cada página (o Chrome repete o `<tfoot>`); agora sai
+  uma vez, no fim.
+- Corrigido: safra de produtor sem arquivo do ano seguinte mostrava dois avisos contraditórios ("cortado em dezembro" e
+  "não tem arquivo de 2026"); agora só o do corte. 206 testes.
+- Conhecido (cosmético): Livro Caixa de mês curto pode deixar só o rodapé na página 2.
+
 ## Em andamento
-- PR da revisão geral (fase 13).
+- PR do checkup (fase 14).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).
