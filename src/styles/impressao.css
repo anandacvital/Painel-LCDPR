@@ -208,6 +208,12 @@
 .rel-tabela tfoot th {
   border-top: 1pt solid var(--gp-navy);
 }
+/* O Chrome repete o <tfoot> no pé de CADA página de uma tabela longa (razões, Livro
+   Caixa): o total do mês/conta aparecia no meio da lista, como se fosse subtotal da
+   página. Como grupo comum de linhas, o total sai uma vez só, no fim da tabela. */
+.relatorio tfoot {
+  display: table-row-group;
+}
 .rel-tabela th.num,
 .rel-tabela td.num {
   text-align: right;
