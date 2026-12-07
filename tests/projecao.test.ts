@@ -13,6 +13,7 @@ import {
   classePadrao,
   chaveTitulo,
   distribuirTitulos,
+  mesclarConfigSalva,
   irpfProjetado,
   novaConfigProjecao,
   possiveisBaixas,
@@ -233,5 +234,19 @@ describe('caixa e IRPF projetados com o LCDPR de exemplo (prévia até outubro d
     expect(linhas).toHaveLength(d.parcelas.length + 1);
     expect(linhas[0]).toContain('Entra na soma');
     expect(linhas[1]!.split(';')[0]).toBe('PRODUTOR');
+  });
+});
+
+describe('filiais fora do livro caixa', () => {
+  it('0709 está no padrão e entra numa configuração salva antiga, sem voltar filial que a pessoa tirou', () => {
+    expect(novaConfigProjecao().filiaisFora).toContain('0709');
+    const antiga = { ...novaConfigProjecao(), filiaisFora: ['0701', '1601', '1701'] } as Partial<ConfigProjecao>;
+    delete antiga.filiaisForaPadraoVistas;
+    const m = mesclarConfigSalva(antiga);
+    expect(m.filiaisFora).toEqual(['0701', '1601', '1701', '0709']);
+    // Salva de novo e reabre: tirar a 0709 agora é respeitado.
+    expect(mesclarConfigSalva({ ...m, filiaisFora: ['0701'] }).filiaisFora).toEqual(['0701']);
+    const d = distribuirTitulos([titulo({ filial: '0709' })], config(), '2026-12-07');
+    expect(d.parcelas.every((p) => p.filialFora)).toBe(true);
   });
 });

@@ -34,7 +34,7 @@ import {
   carregarConfigProjecao,
   salvarConfigProjecao,
 } from './armazenamento';
-import { novaConfigProjecao } from '../domain/projecao';
+import { mesclarConfigSalva, novaConfigProjecao } from '../domain/projecao';
 import { importarPlanilhas, montarProjecoes, novoEstadoProjecoes, type EstadoProjecoes } from './projecoes/modulo';
 import { esc, numeroBR, recolherExplicacoes } from './html';
 import { iconeArquivo, iconeBroto, iconeCadeado, iconeDrive, iconeFechar, iconeLixeira } from './icones';
@@ -388,8 +388,8 @@ export function iniciarApp(raiz: HTMLElement): void {
       if (cenarios.length) estado.painel.plano.cenarios = cenarios;
     });
     void carregarConfigProjecao().then((config) => {
-      // Mescla com o padrão: campos novos em versões futuras ganham o valor padrão.
-      if (config) estado.projecoes.config = { ...novaConfigProjecao(), ...config };
+      // Mescla com o padrão: campos e filiais-padrão novos entram sem desfazer as escolhas salvas.
+      if (config) estado.projecoes.config = mesclarConfigSalva(config);
     });
     void carregarAjustes().then((ajustes) => {
       estado.painel.ajustes = { ...ajustes, ...estado.painel.ajustes };
