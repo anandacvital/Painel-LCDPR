@@ -11,6 +11,7 @@ import { analisarBytes } from '../src/parser/analisar';
 import { totalizar } from '../src/domain/agregacoes';
 import {
   classePadrao,
+  chaveTitulo,
   distribuirTitulos,
   irpfProjetado,
   novaConfigProjecao,
@@ -96,7 +97,7 @@ describe('distribuição dos títulos', () => {
       titulo({ filial: '0701', titulo: '3' }), // fora do livro caixa
       titulo({ filial: '0702', titulo: '4', tipo: 'PA', situacao: 'compensacao' }),
     ];
-    const d = distribuirTitulos(titulos, config(), '2026-12-07', '2026-11');
+    const d = distribuirTitulos(titulos, config(), '2026-12-07');
     const condominio = d.parcelas.filter((p) => p.titulo.filial === '1602');
     expect(condominio.map((p) => p.cpf)).toEqual([CPF_A, CPF_B]);
     expect(condominio.reduce((s, p) => s + p.valor, 0)).toBe(101);
@@ -113,7 +114,7 @@ describe('distribuição dos títulos', () => {
       titulo({ titulo: '2', natureza: { codigo: '920001', descricao: '920001 - DESPESA - EMPRESTIMOS E FINANCIAMENTOS' } }),
       titulo({ titulo: '3', natureza: { codigo: '', descricao: 'APLICACAO - NATUREZA APLICACOES' } }),
     ];
-    const d = distribuirTitulos(titulos, config(), '2026-12-07', '2026-11');
+    const d = distribuirTitulos(titulos, config(), '2026-12-07');
     expect(d.inicioProjecao).toBe('2026-12');
     const [rec, emp, apl] = d.parcelas;
     expect(rec).toMatchObject({ atrasado: true, mes: '2026-12', classe: 'receita', diasAtraso: 119 });
@@ -121,14 +122,14 @@ describe('distribuição dos títulos', () => {
     expect(apl!.classe).toBe('fora-saida');
     expect(classePadrao({ codigo: '303002', descricao: '303002 - DESPESA - COMBUSTIVEIS' })).toBe('despesa');
     // A pessoa pode mudar a classificação.
-    const d2 = distribuirTitulos(titulos, config({ naturezas: { '920001 - DESPESA - EMPRESTIMOS E FINANCIAMENTOS': 'despesa' } }), '2026-12-07', '2026-11');
+    const d2 = distribuirTitulos(titulos, config({ naturezas: { '920001 - DESPESA - EMPRESTIMOS E FINANCIAMENTOS': 'despesa' } }), '2026-12-07');
     expect(d2.parcelas[1]!.classe).toBe('despesa');
   });
 
   it('aponta recebimento de arrendamento e permite tirar o cliente da receita rural', () => {
     const t = titulo({ lado: 'receber', natureza: null, historico: 'ARRENDAMENTO DE PASTO', participante: 'CLIENTE A' });
-    expect(distribuirTitulos([t], config(), '2026-12-01', null).parcelas[0]!.alertaReceita).toBe('RECEITA-ARRENDAMENTO');
-    const fora = distribuirTitulos([t], config({ clientesFora: ['CLIENTE A'] }), '2026-12-01', null).parcelas[0]!;
+    expect(distribuirTitulos([t], config(), '2026-12-01').parcelas[0]!.alertaReceita).toBe('RECEITA-ARRENDAMENTO');
+    const fora = distribuirTitulos([t], config({ clientesFora: ['CLIENTE A'] }), '2026-12-01').parcelas[0]!;
     expect(fora.classe).toBe('fora-entrada');
   });
 
@@ -143,14 +144,14 @@ describe('caixa e IRPF projetados com o LCDPR de exemplo (prévia até outubro d
   const doAno = arquivos.filter((a) => a.anoBase === 2026);
   const titulos = [
     titulo({ lado: 'receber', natureza: null, vencimento: '2026-12-20', saldo: 500_000_00, valorOriginal: 500_000_00 }),
-    titulo({ titulo: '2', vencimento: '2026-12-10', saldo: 120_000_00, valorOriginal: 120_000_00 }),
-    titulo({ titulo: '3', vencimento: '2027-01-15', saldo: 80_000_00, valorOriginal: 80_000_00 }),
-    titulo({ titulo: '4', vencimento: '2026-12-28', tipo: 'PR', situacao: 'provisao', saldo: 30_000_00 }),
+    titulo({ titulo: '2', linha: 3, vencimento: '2026-12-10', saldo: 120_000_00, valorOriginal: 120_000_00 }),
+    titulo({ titulo: '3', linha: 4, vencimento: '2027-01-15', saldo: 80_000_00, valorOriginal: 80_000_00 }),
+    titulo({ titulo: '4', linha: 5, vencimento: '2026-12-28', tipo: 'PR', situacao: 'provisao', saldo: 30_000_00 }),
   ];
 
   it('realizado até outubro, aviso de novembro sem dados e projeção a partir de dezembro', () => {
     const cfg = config();
-    const d = distribuirTitulos(titulos, cfg, '2026-12-07', '2026-10');
+    const d = distribuirTitulos(titulos, cfg, '2026-12-07');
     expect(d.inicioProjecao).toBe('2026-12');
     const c = projetarCaixa(doAno, d, cfg, 2026);
     expect(c.meses.map((m) => m.mes).at(-1)).toBe('2027-01');
@@ -171,7 +172,7 @@ describe('caixa e IRPF projetados com o LCDPR de exemplo (prévia até outubro d
 
   it('IRPF do ano = realizado do LCDPR + títulos até 31/12; janeiro aparece como despesa antecipável', () => {
     const cfg = config();
-    const d = distribuirTitulos(titulos, cfg, '2026-12-07', '2026-10');
+    const d = distribuirTitulos(titulos, cfg, '2026-12-07');
     const t = totalizar(doAno[0]!.lancamentos);
     const p = irpfProjetado(arquivos, d.parcelas, cfg, 2026, CPF_A, 'PRODUTOR', 0);
     expect(p.realizado).toEqual({ receitas: t.receitas, despesas: t.despesas });
@@ -185,10 +186,40 @@ describe('caixa e IRPF projetados com o LCDPR de exemplo (prévia até outubro d
     expect(comProv.entrada.despesas).toBe(p.entrada.despesas + 30_000_00);
   });
 
+  it('mês em que o LCDPR termina e a exportação começa = misto (realizado + títulos), sem buraco', () => {
+    const cfg = config();
+    const d = distribuirTitulos(titulos, cfg, '2026-10-20');
+    expect(d.inicioProjecao).toBe('2026-10');
+    const c = projetarCaixa(doAno, d, cfg, 2026);
+    const out = c.meses.find((m) => m.mes === '2026-10')!;
+    expect(out.tipo).toBe('misto');
+    const t = totalizar(doAno[0]!.lancamentos.filter((l) => l.data.iso.startsWith('2026-10')));
+    expect(out.receitas).toBe(t.receitas);
+    expect(c.meses.find((m) => m.mes === '2026-11')!.tipo).toBe('projetado');
+    expect(c.avisos.join(' ')).not.toMatch(/sem dados/i);
+  });
+
+  it('antecipar despesa de janeiro para dezembro baixa o resultado do ano e não mexe nas receitas', () => {
+    const cfg = config();
+    const t3 = titulos[2]!;
+    const base = distribuirTitulos(titulos, cfg, '2026-12-07');
+    const ant = distribuirTitulos(titulos, cfg, '2026-12-07', { antecipar: new Set([chaveTitulo(t3)]), mesAntecipacao: '2026-12' });
+    const p3 = ant.parcelas.find((p) => p.titulo === t3)!;
+    expect(p3).toMatchObject({ mes: '2026-12', antecipado: true });
+    const a = irpfProjetado(arquivos, base.parcelas, cfg, 2026, CPF_A, 'PRODUTOR', 0);
+    const b = irpfProjetado(arquivos, ant.parcelas, cfg, 2026, CPF_A, 'PRODUTOR', 0);
+    expect(b.entrada.despesas).toBe(a.entrada.despesas + 80_000_00);
+    expect(b.entrada.receitaBruta).toBe(a.entrada.receitaBruta);
+    expect(b.despesasProximoAno).toBe(0);
+    // Receita marcada por engano não é antecipada (só despesa do contas a pagar).
+    const rec = distribuirTitulos(titulos, cfg, '2026-12-07', { antecipar: new Set([chaveTitulo(titulos[0]!)]), mesAntecipacao: '2026-11' });
+    expect(rec.parcelas.find((p) => p.titulo === titulos[0])!.antecipado).toBe(false);
+  });
+
   it('título atrasado com lançamento de mesmo valor no LCDPR perto do vencimento = possível baixa pendente', () => {
     const l = doAno[0]!.lancamentos.find((x) => x.tipoLanc === '2' && x.saida > 0)!;
     const atrasado = titulo({ vencimento: l.data.iso, saldo: l.saida, valorOriginal: l.saida });
-    const d = distribuirTitulos([atrasado], config(), '2026-12-07', '2026-10');
+    const d = distribuirTitulos([atrasado], config(), '2026-12-07');
     const achados = possiveisBaixas(d.parcelas, new Map([[CPF_A, arquivos]]));
     expect(achados).toHaveLength(1);
     expect(achados[0]!.lancamento).toBe(l);
@@ -196,7 +227,7 @@ describe('caixa e IRPF projetados com o LCDPR de exemplo (prévia até outubro d
 
   it('CSV com uma linha por parcela, sem fórmula e com separador ;', () => {
     const cfg = config();
-    const d = distribuirTitulos(titulos, cfg, '2026-12-07', '2026-10');
+    const d = distribuirTitulos(titulos, cfg, '2026-12-07');
     const csv = csvParcelas(d.parcelas, cfg, new Map([[CPF_A, 'PRODUTOR']]));
     const linhas = csv.replace(/^﻿/, '').trim().split(/\r?\n/);
     expect(linhas).toHaveLength(d.parcelas.length + 1);

@@ -132,7 +132,9 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - Imposto = ESTIMATIVA pela tabela progressiva ANUAL do ano-calendário (`TABELAS_ANUAIS` em `irpf.ts`:
   2024, 2025 e 2026, conferidas nas páginas "Tributação de 20XX" da Receita em 26/11/2026) + redução anual
   da Lei 15.270/2025 (art. 11-A da Lei 9.250) a partir de 2026; só o resultado rural, sem outros rendimentos.
-  Sempre exibir `AVISO_ESTIMATIVA`. Ano novo = cadastrar a tabela (senão usa a mais próxima, com aviso).
+  Sempre exibir `AVISO_ESTIMATIVA`. Abaixo de cada "Imposto estimado" fica a memória de cálculo SEMPRE visível
+  (`memoriaImposto`/`textoMemoriaImposto`: base × alíquota − parcela a deduzir − redução da Lei 15.270 = imposto), para a conta
+  bater com a calculadora (pedido da Ananda, 07/12/2026). Ano novo = cadastrar a tabela (senão usa a mais próxima, com aviso).
 - IRPF é por CPF (art. 13): o painel nunca calcula imposto sobre a soma consolidada dos produtores.
 - Obrigatoriedade do LCDPR: receita bruta > R$ 4.800.000,00 (IN SRF 83/2001, art. 23-A, redação da
   IN RFB 1.903/2019; conferido em 26/11/2026). Prazo = prazo da DIRPF.
@@ -192,8 +194,12 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   referência) entra no primeiro mês da projeção (chave). Natureza (só no pagar) → despesa rural ou fora do resultado
   (empréstimo, financiamento, aplicação: só no caixa). Receber sem natureza = receita rural, com `receitaNaoRural` no
   histórico e opção de tirar o cliente.
-- Projeção começa no mês seguinte ao fim do LCDPR (ou no mês da data de referência, o que for depois); meses entre os dois
-  = "sem dados" com aviso. IRPF projetado por CPF = realizado LCDPR + títulos do ano, mesmo prejuízo do Planejamento.
+- Projeção começa SEMPRE no mês da data de referência (a exportação só traz o que está em aberto nela). Mês coberto pelo LCDPR
+  e pela projeção = "misto" (realizado do LCDPR + títulos); meses entre o fim do LCDPR e a referência = "sem dados" com aviso.
+  O card "Realizado" mostra a data do último lançamento (não o DT_FIN do 0000, que pode ser 31/12 numa prévia).
+- Cards A receber / A pagar / Em atraso são clicáveis: abrem a lista dos títulos. No A pagar, despesa rural que vence depois
+  de dezembro pode ser marcada para "antecipar" para dez do ano: simula o IRPF por CPF sem e com a antecipação (só simulação,
+  nada é guardado; receita nunca é antecipada). IRPF projetado por CPF = realizado LCDPR + títulos do ano, mesmo prejuízo do Planejamento.
 - Possível baixa pendente: atrasado com lançamento de mesmo valor no LCDPR do CPF até 45 dias do vencimento (só sinal).
 - Configuração guardada no IndexedDB (loja `protheus`, banco v4) só com "Manter" ligado; os títulos NUNCA são guardados.
 
@@ -264,3 +270,8 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   receber estão de fato em atraso; provisões separadas; receber não tem natureza; empréstimos fora; filiais 16 e 17 =
   condomínio 50/50; prévia do LCDPR vai até novembro; filiais 0701/1501/1601/1701 fora do livro caixa; tudo num painel à
   parte para simulação. Primeiro teste com o produtor do prefixo 07.
+- 07/12/2026: fase 16. Cards das Projeções clicáveis com simulação de antecipação de despesas; projeção começa no mês da
+  data de referência (mês misto), corrigindo "Realizado até dez" numa prévia até novembro. Pedido da Ananda: painel mais limpo,
+  textos explicativos recolhidos ("Saiba mais", `recolherExplicacoes` em `ui/html.ts`, aplicado a todo o `main` por um
+  MutationObserver; parágrafos `.ajuda` com 70+ caracteres, `.nota-ano-civil`, `.dicas-projecao`). Para não recolher um
+  texto: `data-sem-recolher`. "Antes de decidir: cuidados e base legal" virou bloco fechado. Impressão não é afetada.

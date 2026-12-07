@@ -27,7 +27,7 @@
 import { valorDespesa, valorReceita } from './agregacoes';
 import type { Centavos } from './dinheiro';
 import { calcularIrpf, pontoEquilibrio, tabelaDoAno, type EntradaIrpf, type ResultadoIrpf } from './irpf';
-import { chaveMes, mesesEntre, somarMeses } from './periodo';
+import { chaveMes, mesesEntre } from './periodo';
 import { planejarProdutor } from './planejamento';
 import type { ArquivoLcdpr, Lancamento } from '../parser/modelo';
 import { receitaNaoRural } from '../parser/validacoes';
@@ -139,6 +139,18 @@ export interface ParcelaTitulo {
   filialFora: boolean;
   /** Recebimento com histórico que sugere receita não rural (arrendamento, terra, imobilizado). */
   alertaReceita: string | null;
+  /** Despesa que a pessoa marcou para pagar antes do vencimento (simulação de antecipação). */
+  antecipado: boolean;
+}
+
+/** Identifica o título dentro da exportação (lado + linha da planilha), para marcar antecipações. */
+export const chaveTitulo = (t: TituloProtheus): string => `${t.lado}|${t.linha}`;
+
+export interface OpcoesDistribuicao {
+  /** Títulos a pagar (chaveTitulo) que a pessoa quer simular pagando antes. */
+  antecipar?: ReadonlySet<string>;
+  /** Mês para onde vão os antecipados (ex.: dezembro do ano planejado). */
+  mesAntecipacao?: string;
 }
 
 export interface Distribuicao {
@@ -157,16 +169,20 @@ const dias = (de: string, ate: string): number => Math.round((Date.parse(ate) - 
 
 /**
  * @param hoje data de referência "AAAA-MM-DD" (normalmente a data da exportação/hoje)
- * @param fimLcdpr último mês "AAAA-MM" coberto pelo LCDPR (a projeção começa depois dele)
+ * A projeção começa SEMPRE no mês da data de referência. Se o LCDPR também cobre esse mês (prévia
+ * gerada até 31/12, por exemplo), o mês é "misto" em projetarCaixa: o que já foi pago está no LCDPR e o
+ * que está em aberto, no Protheus, sem contar duas vezes. Meses entre o fim do LCDPR e a data de
+ * referência ficam "sem dados".
  */
 export function distribuirTitulos(
   titulos: readonly TituloProtheus[],
   cfg: ConfigProjecao,
   hoje: string,
-  fimLcdpr: string | null,
+  opcoes: OpcoesDistribuicao = {},
 ): Distribuicao {
-  const mesHoje = hoje.slice(0, 7);
-  const inicioProjecao = fimLcdpr && somarMeses(fimLcdpr, 1) > mesHoje ? somarMeses(fimLcdpr, 1) : mesHoje;
+  const inicioProjecao = hoje.slice(0, 7);
+  const antecipar = opcoes.antecipar ?? new Set<string>();
+  const mesAntecipacao = opcoes.mesAntecipacao && opcoes.mesAntecipacao >= inicioProjecao ? opcoes.mesAntecipacao : inicioProjecao;
   const fora = new Set(cfg.filiaisFora);
   const clientesFora = new Set(cfg.clientesFora);
   const parcelas: ParcelaTitulo[] = [];
@@ -200,7 +216,10 @@ export function distribuirTitulos(
 
     const atrasado = t.vencimento < hoje;
     const mesVenc = t.vencimento.slice(0, 7);
-    const mes = atrasado || mesVenc < inicioProjecao ? inicioProjecao : mesVenc;
+    let mes = atrasado || mesVenc < inicioProjecao ? inicioProjecao : mesVenc;
+    // Antecipação simulada: só despesa (a pagar) com vencimento DEPOIS do mês escolhido.
+    const antecipado = t.lado === 'pagar' && antecipar.has(chaveTitulo(t)) && mes > mesAntecipacao;
+    if (antecipado) mes = mesAntecipacao;
     const classe: ClasseParcela =
       t.lado === 'receber'
         ? clientesFora.has(t.participante) ? 'fora-entrada' : 'receita'
@@ -226,6 +245,7 @@ export function distribuirTitulos(
         classe,
         filialFora,
         alertaReceita: alerta ? alerta.regra : null,
+        antecipado,
       });
     });
   }
@@ -250,7 +270,8 @@ export function parcelaConta(p: ParcelaTitulo, cfg: ConfigProjecao): boolean {
 // Caixa mês a mês
 // ---------------------------------------------------------------------------
 
-export type TipoMes = 'realizado' | 'sem-dados' | 'projetado';
+/** misto = mês coberto pelo LCDPR e também pela projeção (pago no LCDPR + em aberto no Protheus). */
+export type TipoMes = 'realizado' | 'misto' | 'sem-dados' | 'projetado';
 
 export interface MesProjecao {
   mes: string;
@@ -282,6 +303,13 @@ export interface ProjecaoCaixa {
 export function fimDoLcdpr(arquivos: readonly ArquivoLcdpr[]): string | null {
   const fins = arquivos.map((a) => a.abertura?.dtFin?.iso.slice(0, 7) ?? (a.anoBase ? chaveMes(a.anoBase, 12) : null)).filter((x): x is string => !!x);
   return fins.sort().at(-1) ?? null;
+}
+
+/** Data ("AAAA-MM-DD") do último lançamento dos arquivos: até onde o LCDPR tem movimento de fato. */
+export function ultimoLancamento(arquivos: readonly ArquivoLcdpr[]): string | null {
+  let ultimo: string | null = null;
+  for (const a of arquivos) for (const l of a.lancamentos) if (!ultimo || l.data.iso > ultimo) ultimo = l.data.iso;
+  return ultimo;
 }
 
 /**
@@ -316,20 +344,25 @@ export function projetarCaixa(
   let saldoAtividade = 0;
   let saldoTotal = 0;
   const lista: MesProjecao[] = meses.map((mes) => {
-    const tipo: TipoMes = fim && mes <= fim ? 'realizado' : mes < dist.inicioProjecao ? 'sem-dados' : 'projetado';
+    const noLcdpr = !!fim && mes <= fim;
+    const naProjecao = mes >= dist.inicioProjecao;
+    const tipo: TipoMes = noLcdpr ? (naProjecao ? 'misto' : 'realizado') : naProjecao ? 'projetado' : 'sem-dados';
     const m: MesProjecao = {
       mes, tipo, receitas: 0, despesas: 0, provReceitas: 0, provDespesas: 0, foraEntradas: 0, foraSaidas: 0,
       atrasadosReceber: 0, atrasadosPagar: 0, saldoAtividade: 0, saldoTotal: 0,
     };
     let caixaAtividade = 0;
-    if (tipo === 'realizado') {
+    let realizadoRec = 0;
+    let realizadoDesp = 0;
+    if (noLcdpr) {
       const r = realizadoPorMes.get(mes);
       if (r) {
-        m.receitas = r.receitas;
-        m.despesas = r.despesas;
+        realizadoRec = r.receitas;
+        realizadoDesp = r.despesas;
         caixaAtividade = r.caixa;
       }
-    } else if (tipo === 'projetado') {
+    }
+    if (naProjecao) {
       for (const p of dist.parcelas) {
         if (p.mes !== mes) continue;
         if (p.filialFora && !cfg.incluirFiliaisFora) continue;
@@ -356,6 +389,8 @@ export function projetarCaixa(
       }
       caixaAtividade += m.receitas - m.despesas;
     }
+    m.receitas += realizadoRec;
+    m.despesas += realizadoDesp;
     saldoAtividade += caixaAtividade;
     saldoTotal += caixaAtividade + m.foraEntradas - m.foraSaidas;
     m.saldoAtividade = saldoAtividade;

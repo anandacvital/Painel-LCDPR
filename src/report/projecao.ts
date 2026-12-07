@@ -6,13 +6,13 @@
  */
 import { formatarReais, type Centavos } from '../domain/dinheiro';
 import { formatarCpfCnpj } from '../domain/documentos';
-import { AVISO_ESTIMATIVA, PERCENTUAL_PRESUMIDO } from '../domain/irpf';
+import { AVISO_ESTIMATIVA, PERCENTUAL_PRESUMIDO, textoMemoriaImposto } from '../domain/irpf';
 import { mesExtenso, type IrpfProjetado, type MesProjecao } from '../domain/projecao';
 import { COR, desenharGrafico, eixoMeses, eixoValor } from '../ui/graficos/echarts';
 import { esc } from '../ui/html';
 import { cabecalho, imprimir, RODAPE, slug } from './impressao';
 
-const TIPO_MES: Record<MesProjecao['tipo'], string> = { realizado: 'LCDPR', projetado: 'Protheus', 'sem-dados': 'sem dados' };
+const TIPO_MES: Record<MesProjecao['tipo'], string> = { realizado: 'LCDPR', misto: 'LCDPR + Protheus', projetado: 'Protheus', 'sem-dados': 'sem dados' };
 
 /** Tabela mês a mês: realizado (LCDPR), projetado (títulos) e saldo acumulado. */
 export function tabelaMensalProjecao(meses: readonly MesProjecao[]): string {
@@ -60,7 +60,7 @@ export function tabelaMensalProjecao(meses: readonly MesProjecao[]): string {
  */
 export function desenharGraficoProjecao(el: HTMLElement, meses: readonly MesProjecao[]): void {
   const rotulos = meses.map((m) => mesExtenso(m.mes));
-  const opac = (m: MesProjecao): number => (m.tipo === 'realizado' ? 1 : 0.5);
+  const opac = (m: MesProjecao): number => (m.tipo === 'realizado' ? 1 : m.tipo === 'misto' ? 0.75 : 0.5);
   desenharGrafico(el, {
     tooltip: { trigger: 'axis' },
     legend: { show: true, bottom: 0 },
@@ -118,12 +118,14 @@ export function blocoIrpfProjetado(p: IrpfProjetado): string {
           ${r.real.prejuizoCompensado ? linha('(−) Prejuízo compensado', r.real.prejuizoCompensado) : ''}
           ${linha('Base de cálculo', r.real.base, 'plano-subtotal')}
           ${linha('Imposto estimado', r.real.impostoEstimado, 'plano-imposto')}
+        <p class="memoria-imposto">${esc(textoMemoriaImposto(r.real.memoria))}</p>
         </div>
         <div class="plano-opcao ${melhorPres ? 'melhor' : ''}">
           <div class="plano-opcao-topo"><h4>20% da receita bruta</h4>${selo(melhorPres)}</div>
           ${r.presumido.cabivel ? `
             ${linha(`Receita bruta × ${pct(PERCENTUAL_PRESUMIDO)}`, r.presumido.base, 'plano-subtotal')}
             ${linha('Imposto estimado', r.presumido.impostoEstimado, 'plano-imposto')}
+          <p class="memoria-imposto">${esc(textoMemoriaImposto(r.presumido.memoria))}</p>
             ${r.presumido.prejuizoPerdido > 0 ? `<p class="plano-alerta">Optar pelos 20% faz perder todo o prejuízo acumulado (${formatarReais(r.presumido.prejuizoPerdido)}): Lei nº 8.023/1990, art. 16, parágrafo único.</p>` : ''}
           ` : '<p class="plano-nao-cabe">Não cabe: a opção só existe para resultado positivo (art. 5º).</p>'}
         </div>

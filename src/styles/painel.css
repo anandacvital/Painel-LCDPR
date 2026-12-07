@@ -1232,3 +1232,90 @@ details > summary h3 {
   margin: 0.25rem 0 0.5rem;
   padding-left: 1rem;
 }
+
+/* ---- Textos explicativos recolhidos ("Saiba mais"): visual mais limpo (ui/html.ts) ---- */
+details.explicacao {
+  margin: 0.25rem 0;
+}
+details.explicacao > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--gp-azul-1);
+  list-style: none;
+}
+details.explicacao > summary::-webkit-details-marker {
+  display: none;
+}
+details.explicacao > summary svg {
+  width: 14px;
+  height: 14px;
+}
+details.explicacao[open] > summary {
+  margin-bottom: 0.25rem;
+}
+.plano-cuidados > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+.plano-cuidados > summary h3 {
+  display: inline;
+  margin: 0;
+}
+
+/* ---- Cards clicáveis e lista de títulos (Projeções) ---- */
+.kpi-botao {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--raio);
+}
+.kpi-botao > .kpi-painel {
+  height: 100%;
+  transition: box-shadow 0.15s;
+}
+.kpi-botao:hover > .kpi-painel,
+.kpi-botao:focus-visible > .kpi-painel,
+.kpi-botao[aria-pressed='true'] > .kpi-painel {
+  box-shadow: 0 0 0 2px var(--gp-azul-2);
+}
+.lista-titulos-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.simulacao-antecipacao {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--raio);
+  background: var(--gp-fundo);
+}
+.simulacao-antecipacao h4 {
+  margin: 0 0 0.25rem;
+}
+.simulacao-antecipacao p .botao-sec {
+  margin-left: 0.5rem;
+}
+.tabela tr.linha-antecipada td {
+  background: var(--gp-agro-fundo);
+}
+
+/* Memória de cálculo do imposto: base × alíquota − parcela a deduzir (sempre visível). */
+.memoria-imposto {
+  margin: 4px 0 0;
+  font-family: var(--fonte-numero);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  color: var(--gp-texto-suave);
+  text-align: right;
+}
