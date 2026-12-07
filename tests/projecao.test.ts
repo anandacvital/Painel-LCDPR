@@ -271,14 +271,22 @@ describe('relatório de planejamento do IRPF das Projeções', () => {
     };
     const html = htmlPlanejamentoProjecao(dados);
     expect(html).toContain('Plano de ação até 31/12/2026');
-    expect(html).toContain('parcela a deduzir');
+    expect(html).toContain('Parcela a deduzir');
+    expect(html).toContain('Alíquota da tabela');
     expect(html).toContain('Anexo: títulos selecionados para antecipar');
     expect(html).toContain('FORNECEDOR TESTE');
     expect(html).toContain('20/01/2027');
     expect(html).toContain('Total antecipado (1)');
-    expect(html).toContain('CTN, art. 116');
+    expect(html).not.toContain('CTN, art. 116'); // cuidados desligados por padrão
+    const { definirCuidados } = await import('../src/report/impressao');
+    definirCuidados(true);
+    try {
+      expect(htmlPlanejamentoProjecao(dados)).toContain('CTN, art. 116');
+    } finally {
+      definirCuidados(false);
+    }
     const so = htmlSelecionados({ ...dados, selecionados: [] });
-    expect(so).toContain('Nenhum título foi marcado');
+    expect(so).toContain('Nenhum título marcado');
   });
 });
 

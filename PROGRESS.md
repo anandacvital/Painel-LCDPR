@@ -202,8 +202,11 @@ _Última atualização: 07/12/2026 (fase 16)_
 - Leitura da "Listagem do Browse" (pagar e receber, natureza por código, Vencto Real), cadastro de naturezas opcional, de-para
   sugerido (resultado/fora, duvidosas marcadas) também no contas a receber. 250 testes. Fase 20 na `main` (PR #26).
 
+### Fase 22 — Relatório de Planejamento limpo (branch `fase-22-relatorio-limpo`, 07/12/2026)
+- Sem textos explicativos: indicadores em tabela; cuidados e base legal opcionais e em página própria. 252 testes (com a fase 21). Fase 21 na `main` (PR #27).
+
 ## Em andamento
-- PR da fase 21 (aguardando confirmação da Ananda para o merge).
+- Nada em aberto: fases 21 e 22 publicadas.
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

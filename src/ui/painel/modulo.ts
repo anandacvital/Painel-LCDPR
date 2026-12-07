@@ -229,7 +229,7 @@ export function montarPainel(raiz: HTMLElement, analises: readonly ResultadoAnal
                 <label><input type="radio" name="modo-relatorio" value="unificado" ${estado.modoRelatorio === 'unificado' ? 'checked' : ''} data-modo-relatorio> Unificado <small>um relatório, com o produtor em cada lançamento</small></label>
                 <label><input type="radio" name="modo-relatorio" value="separado" ${estado.modoRelatorio === 'separado' ? 'checked' : ''} data-modo-relatorio> Separado <small>um relatório por produtor, cada um em nova página</small></label>
               </fieldset>` : ''}
-            ${seletorOrientacao()}
+            ${seletorOrientacao({ cuidados: true })}
             <button type="button" role="menuitem" data-imprimir="completo"><strong>Relatório completo</strong><small>todas as abas, menos o Detalhamento</small></button>
             <button type="button" role="menuitem" data-imprimir="executivo"><strong>Relatório executivo</strong><small>indicadores, gráficos e destaques</small></button>
             <div class="item-livro">

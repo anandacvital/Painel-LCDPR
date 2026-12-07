@@ -305,3 +305,9 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - 07/12/2026: fase 21. Ananda passou a exportar o contas a pagar/receber DIRETO do Protheus ("mais assertiva e atualizada" que o
   BI) e enviou o cadastro de naturezas. O painel aceita os dois formatos e o cadastro; de-para sugerido com as duvidosas primeiro
   na tela. Leitor do .xlsx ~2x mais rápido (RegExp de atributo em cache): 143 mil linhas do receber em ~6 s no worker.
+- 07/12/2026: fase 22. Ananda: relatório de Planejamento "amontoado" (cuidados na mesma folha do último CPF) e quer clareza,
+  sem escritas adicionais. Relatórios de Planejamento (Painel e Projeções) ficam LIMPOS: só cabeçalho, quadros, tabela de
+  indicadores (`linhaEquilibrio`, prejuízo, provisões) e plano de ação. Memória do imposto vira linhas da tabela (alíquota,
+  parcela a deduzir, redução da Lei 15.270) em vez de frase. Aviso de estimativa vira campo do cabeçalho. "Cuidados e base
+  legal" (com premissas e avisos completos) só se marcar "Incluir cuidados e base legal" (`definirCuidados`, junto do seletor
+  de papel; desligado por padrão, só na memória da página) e SEMPRE em página própria.

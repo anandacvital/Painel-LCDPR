@@ -10,13 +10,13 @@
  */
 import { formatarReais, type Centavos } from '../domain/dinheiro';
 import { formatarCpfCnpj } from '../domain/documentos';
-import { AVISO_ESTIMATIVA, textoMemoriaImposto, type ResultadoIrpf } from '../domain/irpf';
+import { AVISO_ESTIMATIVA, type ResultadoIrpf } from '../domain/irpf';
 import { CUIDADOS, melhorImposto } from '../domain/planejamento';
 import { mesExtenso, type IrpfProjetado, type ParcelaTitulo } from '../domain/projecao';
 import { esc } from '../ui/html';
-import { cabecalho, imprimir, RODAPE, slug } from './impressao';
+import { cabecalho, cuidadosNoRelatorio, imprimir, RODAPE, slug } from './impressao';
 import { AVISO_PROJECAO } from './projecao';
-import { quadroRealX20, type LinhaRealX20 } from './realX20';
+import { linhaEquilibrio, linhasMemoria, quadroRealX20, type LinhaRealX20 } from './realX20';
 
 export interface DadosPlanejamentoProjecao {
   rotuloProdutor: string;
@@ -103,14 +103,6 @@ function cenariosRealX20(d: DadosPlanejamentoProjecao): LinhaRealX20[] {
 // Seção de um CPF
 // ---------------------------------------------------------------------------
 
-function textoEquilibrio(p: IrpfProjetado): string {
-  const r = p.irpf;
-  if (r.resultado <= 0) return 'Resultado negativo: não há imposto da atividade rural no ano. Antecipar despesas só aumenta o prejuízo a compensar nos próximos anos (Lei nº 8.023/1990, art. 14).';
-  if (p.equilibrio > 0) return `Os 20% da receita bruta são a melhor opção. Antecipar despesas só passa a reduzir o imposto depois de mais ${formatarReais(p.equilibrio)} pagos até 31/12 (ponto de equilíbrio com o resultado real).`;
-  if (r.real.base === 0) return 'O prejuízo compensado já zera a base pelo resultado real: antecipar despesas não reduz o imposto deste ano.';
-  return `O resultado real é a melhor opção: cada despesa necessária paga até 31/12 reduz o imposto pela alíquota de ${(r.real.memoria.aliquota * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%.`;
-}
-
 /** Cada CPF começa em página nova (o resumo e o plano de ação ficam na primeira). */
 function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
   const s = porCpf(d.comSelecionados, b.cpf) ?? b;
@@ -118,6 +110,7 @@ function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
   const r = s.irpf;
   const selDoCpf = d.selecionados.filter((p) => p.cpf === b.cpf);
   const candDoCpf = d.candidatos.filter((p) => p.cpf === b.cpf);
+  const eq = linhaEquilibrio(r, s.equilibrio);
   const realizado = b.realizadoAte ? `Realizado (LCDPR até ${mesExtenso(b.realizadoAte)})` : `Realizado (sem LCDPR de ${b.ano})`;
   return `
     <section class="rel-bloco rel-nova-pagina">
@@ -131,8 +124,6 @@ function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
           <tr><td><strong>Resultado</strong></td><td class="num">${formatarReais(b.realizado.receitas - b.realizado.despesas)}</td><td class="num">${formatarReais(b.previsto.receitas - b.previsto.despesas)}</td><td class="num">${selDoCpf.length ? formatarReais(-soma(selDoCpf)) : '—'}</td><td class="num"><strong>${formatarReais(r.resultado)}</strong></td></tr>
         </tbody>
       </table>
-      <p class="rel-nota">Provisões (tipo PR) do ano: receber ${formatarReais(b.provisoes.receitas)}, pagar ${formatarReais(b.provisoes.despesas)} (${b.provisoesIncluidas ? 'já somadas acima' : 'fora da soma'}).
-        ${selDoCpf.length ? `"Antecipado" = ${selDoCpf.length} título(s) marcado(s) para pagar em ${mesExtenso(`${b.ano}-12`)}, listados no anexo.` : ''}</p>
 
       <h3>Resultado real x 20% da receita bruta${selDoCpf.length ? ' (com os selecionados)' : ''}</h3>
       <table class="rel-tabela rel-compacta rel-sem-quebra">
@@ -141,14 +132,23 @@ function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
           <tr><td>Resultado / receita bruta</td><td class="num">${formatarReais(r.resultado)}</td><td class="num">${formatarReais(r.receitaBruta)}</td></tr>
           <tr><td>(−) Prejuízo compensado</td><td class="num">${formatarReais(r.real.prejuizoCompensado)}</td><td class="num">—</td></tr>
           <tr><td>Base de cálculo</td><td class="num">${formatarReais(r.real.base)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.base) : 'não cabe'}</td></tr>
-          <tr><td>(−) Parcela a deduzir da tabela</td><td class="num">${formatarReais(r.real.memoria.deduzir)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.memoria.deduzir) : '—'}</td></tr>
+          ${linhasMemoria(r)}
           <tr class="linha-total"><td>Imposto estimado</td><td class="num">${formatarReais(r.real.impostoEstimado)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.impostoEstimado) : '—'}</td></tr>
         </tbody>
       </table>
-      <p class="rel-nota">Memória: resultado real ${esc(textoMemoriaImposto(r.real.memoria))}${r.presumido.cabivel ? `; 20% da receita ${esc(textoMemoriaImposto(r.presumido.memoria))}` : ''}.</p>
-      <p class="rel-conclusao"><strong>Melhor opção: ${opcao(r)}.</strong> ${esc(textoEquilibrio(s))}</p>
-      ${r.presumido.cabivel && r.presumido.prejuizoPerdido > 0 ? `<p class="rel-nota">Atenção: optar pelos 20% faz perder todo o prejuízo acumulado de ${formatarReais(r.presumido.prejuizoPerdido)} (Lei nº 8.023/1990, art. 16, parágrafo único).</p>` : ''}
-      <p>Prejuízo de anos anteriores: ${formatarReais(s.entrada.prejuizoAnterior ?? 0)}; saldo para os próximos anos pelo resultado real: ${formatarReais(r.real.prejuizoRemanescente)}.</p>
+      <h3>Indicadores</h3>
+      <table class="rel-tabela rel-compacta rel-sem-quebra">
+        <tbody>
+          <tr><td>Melhor opção</td><td class="num"><strong>${opcao(r)}</strong></td></tr>
+          <tr><td>${esc(eq[0])}</td><td class="num">${esc(eq[1])}</td></tr>
+          <tr><td>Prejuízo de anos anteriores</td><td class="num">${formatarReais(s.entrada.prejuizoAnterior ?? 0)}</td></tr>
+          <tr><td>Prejuízo para os próximos anos (resultado real)</td><td class="num">${formatarReais(r.real.prejuizoRemanescente)}</td></tr>
+          ${r.presumido.cabivel && r.presumido.prejuizoPerdido > 0 ? `<tr><td>Prejuízo perdido se optar pelos 20%</td><td class="num">${formatarReais(r.presumido.prejuizoPerdido)}</td></tr>` : ''}
+          <tr><td>Provisões PR do ano ${b.provisoesIncluidas ? '(somadas)' : '(fora da soma)'}: receber / pagar</td><td class="num">${formatarReais(b.provisoes.receitas)} / ${formatarReais(b.provisoes.despesas)}</td></tr>
+          ${b.receitasDezembro > 0 ? `<tr><td>Receitas previstas para dezembro</td><td class="num">${formatarReais(b.receitasDezembro)}</td></tr>` : ''}
+          ${candDoCpf.length ? `<tr><td>Despesas de jan–fev/${b.ano + 1} ainda não marcadas (${candDoCpf.length})</td><td class="num">${formatarReais(soma(candDoCpf))}</td></tr>` : ''}
+        </tbody>
+      </table>
 
       <h3>Antecipação de despesas</h3>
       <table class="rel-tabela rel-compacta rel-sem-quebra">
@@ -159,8 +159,6 @@ function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
           <tr><td>Todas as despesas de jan–fev/${b.ano + 1}</td><td class="num">${formatarReais(b.despesasProximoAno)}</td><td class="num">${formatarReais(melhorImposto(pot.irpf))}</td><td class="num">${formatarReais(melhorImposto(b.irpf) - melhorImposto(pot.irpf))}</td></tr>
         </tbody>
       </table>
-      ${candDoCpf.length ? `<p class="rel-nota">Ainda não marcadas: ${candDoCpf.length} despesa(s) de jan–fev/${b.ano + 1}, ${formatarReais(soma(candDoCpf))}.</p>` : ''}
-      ${b.receitasDezembro > 0 ? `<p class="rel-nota">${formatarReais(b.receitasDezembro)} de receitas previstas para dezembro: o que só for recebido em janeiro passa a ser receita de ${b.ano + 1}.</p>` : ''}
       ${b.tabela.exata ? '' : `<p class="rel-nota">Tabela progressiva de ${b.ano} não cadastrada: usada a de ${b.tabela.anoTabela}.</p>`}
     </section>`;
 }
@@ -227,11 +225,10 @@ export function anexoSelecionados(d: DadosPlanejamentoProjecao, novaPagina = tru
         </tbody>
         <tbody class="linha-total"><tr><td colspan="7">Total antecipado (${doCpf.length})</td><td class="num">${formatarReais(soma(doCpf))}</td></tr></tbody>
       </table>`;
-  }).join('') : `<p>Nenhum título foi marcado para antecipar. Na tela, abra o card "A pagar" e marque as despesas que poderiam ser pagas até 31/12/${d.ano}.</p>`;
+  }).join('') : '<p>Nenhum título marcado.</p>';
   return `
     <section class="rel-bloco ${novaPagina ? 'rel-nova-pagina' : ''}">
-      <h2>Anexo: títulos selecionados para antecipar</h2>
-      <p class="rel-nota">Títulos a pagar do Protheus com vencimento depois de dezembro, simulados como pagos em ${mesExtenso(`${d.ano}-12`)}. Em condomínio, cada CPF aparece com a sua parte.</p>
+      <h2>Anexo: títulos selecionados para antecipar para ${mesExtenso(`${d.ano}-12`)}</h2>
       ${corpo}
       ${lista.length && cpfs.length > 1 ? `<p class="rel-conclusao"><strong>Total geral antecipado: ${formatarReais(soma(lista))}</strong></p>` : ''}
     </section>`;
@@ -246,33 +243,32 @@ function cab(d: DadosPlanejamentoProjecao, titulo: string): string {
     ['Produtor', d.rotuloProdutor],
     ['Ano-calendário', String(d.ano)],
     ['Títulos em aberto em', dataBR(d.hoje)],
+    ['Natureza', 'simulação (não altera o LCDPR); imposto estimado só da atividade rural'],
   ]);
 }
 
 export function htmlPlanejamentoProjecao(d: DadosPlanejamentoProjecao): string {
   const acoes = planoDeAcao(d);
-  const atencao = [
-    d.atrasadoReceber || d.atrasadoPagar ? `Em atraso: a receber ${formatarReais(d.atrasadoReceber)}, a pagar ${formatarReais(d.atrasadoPagar)}.` : '',
-    d.possiveisBaixas ? `${d.possiveisBaixas} título(s) atrasado(s) com possível baixa pendente no Protheus.` : '',
-    d.receitasSuspeitas ? `${d.receitasSuspeitas} recebimento(s) que podem não ser receita rural.` : '',
-  ].filter(Boolean);
   return `
     ${cab(d, 'Planejamento do IRPF da Atividade Rural (LCDPR + Protheus)')}
-    <div class="rel-avisos"><strong>Simulação e estimativa.</strong> ${esc(AVISO_PROJECAO)} ${esc(AVISO_ESTIMATIVA)}</div>
     ${resumo(d)}
     ${quadroRealX20(cenariosRealX20(d), 'Resultado real x 20% da receita bruta, por cenário')}
     <section class="rel-bloco">
       <h2>Plano de ação até 31/12/${d.ano}</h2>
       <ol class="rel-destaques">${acoes.map((a) => `<li>${esc(a)}</li>`).join('')}</ol>
-      ${atencao.length ? `<p class="rel-nota"><strong>Pontos de atenção:</strong> ${esc(atencao.join(' '))}</p>` : ''}
-      <p class="rel-nota"><strong>Premissas:</strong> ${esc(d.premissas.join(' '))}</p>
     </section>
     ${d.base.map((b) => secaoCpf(d, b)).join('')}
     ${anexoSelecionados(d)}
+    ${/* Cuidados, premissas e avisos: só com "Incluir cuidados e base legal" e em página própria
+       (pedido da Ananda, 07/12/2026: relatório limpo, sem texto amontoado no último CPF). */ ''}
+    ${cuidadosNoRelatorio() ? `
     <section class="rel-bloco rel-nova-pagina">
       <h2>Cuidados e base legal</h2>
+      <p class="rel-nota">${esc(AVISO_PROJECAO)} ${esc(AVISO_ESTIMATIVA)}</p>
+      <h3>Premissas da simulação</h3>
+      <ul class="rel-destaques">${d.premissas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
       ${cuidados()}
-    </section>
+    </section>` : ''}
     ${RODAPE}`;
 }
 
@@ -280,7 +276,6 @@ export function htmlPlanejamentoProjecao(d: DadosPlanejamentoProjecao): string {
 export function htmlSelecionados(d: DadosPlanejamentoProjecao): string {
   return `
     ${cab(d, 'Títulos selecionados para antecipar (simulação)')}
-    <div class="rel-avisos"><strong>Simulação.</strong> ${esc(AVISO_PROJECAO)}</div>
     ${anexoSelecionados(d, false)}
     ${RODAPE}`;
 }

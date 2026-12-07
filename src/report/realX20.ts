@@ -58,6 +58,27 @@ export function quadroRealX20(linhas: readonly LinhaRealX20[], titulo = 'Resulta
           <td></td><td class="num">${v(tot(diferenca))}</td></tr></tbody>` : ''}
       </table>
       ${linhas.length > 1 && !vemDeCenarios ? `<p class="rel-conclusao"><strong>Imposto estimado somando a melhor opção de cada CPF: R$ ${v(tot((r) => (r.maisVantajosa === 'presumido' ? r.presumido.impostoEstimado : r.real.impostoEstimado)))}</strong></p>` : ''}
-      <p class="rel-nota">Em destaque, o menor imposto de cada linha. A opção pelos 20% só existe com resultado positivo e faz perder o prejuízo acumulado (Lei nº 8.023/1990, art. 5º e art. 16, parágrafo único).</p>
     </section>`;
+}
+
+/**
+ * Indicador do ponto de equilíbrio em uma linha (rótulo + valor), para tabela: no relatório limpo
+ * (pedido da Ananda, 07/12/2026) os números ficam em quadros e não em frases.
+ */
+export function linhaEquilibrio(irpf: ResultadoIrpf, equilibrio: Centavos): [string, string] {
+  if (irpf.resultado <= 0) return ['Antecipar despesas reduz o imposto do ano?', 'não (resultado negativo)'];
+  if (equilibrio > 0) return ['Despesa a mais até 31/12 para o resultado real empatar com os 20%', formatarReais(equilibrio)];
+  if (irpf.real.base === 0) return ['Antecipar despesas reduz o imposto do ano?', 'não (prejuízo já zera a base)'];
+  return ['Redução do imposto a cada R$ 10.000,00 de despesa paga até 31/12', formatarReais(Math.round(1_000_000 * irpf.real.memoria.aliquota))];
+}
+
+/** Linhas da memória do imposto para a tabela real x 20% (alíquota, parcela a deduzir, redução). */
+export function linhasMemoria(irpf: ResultadoIrpf): string {
+  const r = irpf.real.memoria;
+  const p = irpf.presumido.cabivel ? irpf.presumido.memoria : null;
+  const aliq = (a: number): string => `${(a * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+  return `
+    <tr><td>Alíquota da tabela</td><td class="num">${aliq(r.aliquota)}</td><td class="num">${p ? aliq(p.aliquota) : '—'}</td></tr>
+    <tr><td>(−) Parcela a deduzir da tabela</td><td class="num">${formatarReais(r.deduzir)}</td><td class="num">${p ? formatarReais(p.deduzir) : '—'}</td></tr>
+    ${r.reducao || p?.reducao ? `<tr><td>(−) Redução da Lei nº 15.270/2025</td><td class="num">${formatarReais(r.reducao)}</td><td class="num">${p ? formatarReais(p.reducao) : '—'}</td></tr>` : ''}`;
 }

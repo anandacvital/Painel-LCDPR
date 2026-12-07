@@ -221,7 +221,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       <label class="interruptor"><input type="checkbox" data-chave="incluirAtrasados" ${cfg.incluirAtrasados ? 'checked' : ''} /><span>Incluir atrasados</span></label>
       <label class="interruptor"><input type="checkbox" data-chave="incluirProvisoes" ${cfg.incluirProvisoes ? 'checked' : ''} /><span>Incluir provisões (PR)</span></label>
       <label class="interruptor"><input type="checkbox" data-chave="incluirFiliaisFora" ${cfg.incluirFiliaisFora ? 'checked' : ''} /><span>Simular filiais fora do livro caixa</span></label>
-      ${seletorOrientacao()}
+      ${seletorOrientacao({ cuidados: true })}
       <button type="button" class="botao botao-imprimir" data-imprimir-projecao>${iconeImpressora}Imprimir projeção</button>
       <button type="button" class="botao botao-imprimir" data-imprimir-planejamento>${iconeImpressora}Imprimir planejamento IRPF</button>
       <button type="button" class="botao-sec" data-csv-projecao>Baixar títulos (CSV)</button>
