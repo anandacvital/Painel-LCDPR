@@ -1319,3 +1319,8 @@ details.explicacao[open] > summary {
   color: var(--gp-texto-suave);
   text-align: right;
 }
+
+/* Naturezas que dependem de decisão da pessoa (de-para sugerido marcado como duvidoso). */
+tr.linha-alerta td {
+  background: var(--gp-atencao-fundo);
+}
