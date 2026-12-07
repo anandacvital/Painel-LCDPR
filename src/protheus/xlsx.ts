@@ -104,12 +104,18 @@ function indiceColuna(ref: string): number {
   return n - 1;
 }
 
+/** Expressões já montadas por nome de atributo: criar uma RegExp por célula deixava a leitura lenta. */
+const REGEX_ATRIBUTO = new Map<string, RegExp>();
+
 function atributo(tag: string, nome: string): string | null {
-  const m = new RegExp(`\\s${nome}="([^"]*)"`).exec(tag);
+  let re = REGEX_ATRIBUTO.get(nome);
+  if (!re) REGEX_ATRIBUTO.set(nome, (re = new RegExp(`\\s${nome}="([^"]*)"`)));
+  const m = re.exec(tag);
   return m ? decodificarXml(m[1] ?? '') : null;
 }
 
 function decodificarXml(s: string): string {
+  if (!s.includes('&')) return s; // caso comum: nada a decodificar
   return s
     .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))

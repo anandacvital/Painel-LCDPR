@@ -12,11 +12,11 @@
  *    informado pela Ananda) ficam num bloco à parte e só somam se a pessoa ligar a simulação.
  * 2. CONDOMÍNIO: cada condômino escritura e tributa só a sua parte (Lei nº 8.023/1990, art. 13;
  *    Perguntas e Respostas do LCDPR, perguntas 47 e 52): o título é dividido pelo percentual.
- * 3. NATUREZA (só no contas a pagar): "despesa rural" ou "fora do resultado". Empréstimos,
- *    financiamentos e aplicações ficam FORA (o principal não é receita nem despesa da atividade);
- *    aparecem só no caixa. O contas a receber não traz natureza: todo recebimento é receita
- *    rural, salvo cliente marcado como fora; o histórico é conferido pelo mesmo aviso de receita
- *    não rural do Validador (arrendamento, venda de terra, imobilizado).
+ * 3. NATUREZA: "resultado" (receita/despesa rural) ou "fora do resultado" (só caixa), com sugestão
+ *    do painel (domain/deparaNaturezas.ts) que a pessoa confirma. Empréstimos, financiamentos e
+ *    aplicações ficam FORA. A exportação do BI não traz natureza no contas a receber: aí todo
+ *    recebimento é receita rural, salvo cliente marcado como fora; o histórico é conferido pelo
+ *    aviso de receita não rural do Validador (arrendamento, venda de terra, imobilizado).
  * 4. SITUAÇÃO: provisões (tipo PR) ficam numa linha separada e só entram se a pessoa ligar;
  *    adiantamentos e créditos (PA, RA, NCC, NDF) nunca entram (dinheiro já movimentado).
  * 5. ATRASADOS: título vencido e ainda em aberto entra no mês de início da projeção (o caixa
@@ -31,13 +31,14 @@ import { chaveMes, mesesEntre } from './periodo';
 import { planejarProdutor } from './planejamento';
 import type { ArquivoLcdpr, Lancamento } from '../parser/modelo';
 import { receitaNaoRural } from '../parser/validacoes';
-import type { NaturezaProtheus, TituloProtheus } from '../protheus/titulos';
+import { codigoNatureza, type LadoTitulo, type NaturezaProtheus, type TituloProtheus } from '../protheus/titulos';
+import { chaveNatureza, sugerirNatureza, type ClasseNatureza } from './deparaNaturezas';
 
 // ---------------------------------------------------------------------------
 // Configuração
 // ---------------------------------------------------------------------------
 
-export type ClasseNatureza = 'despesa' | 'fora';
+export type { ClasseNatureza } from './deparaNaturezas';
 
 export interface Participacao {
   cpf: string;
@@ -50,7 +51,10 @@ export interface ConfigProjecao {
   vinculos: Record<string, Participacao[]>;
   /** Filiais (4 dígitos) que NÃO entram no livro caixa, mesmo com o prefixo vinculado. */
   filiaisFora: string[];
-  /** Classificação da natureza escolhida pela pessoa (chave = texto da natureza). */
+  /**
+   * Classificação da natureza escolhida pela pessoa: chave = lado + código ("pagar|602007"),
+   * valor = "resultado" (receita/despesa rural) ou "fora" (só caixa). Sem escolha, vale a sugestão.
+   */
   naturezas: Record<string, ClasseNatureza>;
   /** Clientes (texto "Cod/Loja/Nome") cujos recebimentos NÃO são receita rural. */
   clientesFora: string[];
@@ -77,6 +81,7 @@ const FILIAIS_FORA_PADRAO_V1: readonly string[] = ['0701', '1501', '1601', '1701
  */
 export function mesclarConfigSalva(salva: Partial<ConfigProjecao>): ConfigProjecao {
   const cfg: ConfigProjecao = { ...novaConfigProjecao(), ...salva };
+  cfg.naturezas = migrarNaturezas((salva.naturezas ?? {}) as Record<string, string>);
   const vistas = salva.filiaisForaPadraoVistas ?? (salva.filiaisFora ? FILIAIS_FORA_PADRAO_V1 : FILIAIS_FORA_PADRAO);
   const novas = FILIAIS_FORA_PADRAO.filter((f) => !vistas.includes(f) && !cfg.filiaisFora.includes(f));
   cfg.filiaisFora = [...cfg.filiaisFora, ...novas];
@@ -97,20 +102,30 @@ export function novaConfigProjecao(): ConfigProjecao {
   };
 }
 
-/** Palavras que indicam movimento financeiro (principal de empréstimo, aplicação, transferência). */
-const NATUREZA_FORA = /EMPRESTIM|FINANCIAMENT|APLICAC|RESGATE|MUTUO|TRANSFERENCIA|CONSORCIO|DISTRIBUICAO DE LUCRO|INTEGRALIZACAO|EMPRESTIMO/;
-
 function normalizar(texto: string): string {
   return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 }
 
-/** Classe sugerida pelo painel quando a pessoa ainda não escolheu. */
-export function classePadrao(n: NaturezaProtheus | null): ClasseNatureza {
-  return n && NATUREZA_FORA.test(normalizar(n.descricao)) ? 'fora' : 'despesa';
+/** Chave da escolha da pessoa: o mesmo código pode ter sentido diferente no pagar e no receber. */
+export const chaveEscolhaNatureza = (lado: LadoTitulo, n: NaturezaProtheus): string => `${lado}|${chaveNatureza(n)}`;
+
+/** Classe da natureza: a escolha da pessoa, senão a sugestão do painel (ver deparaNaturezas.ts). */
+export function classeNatureza(cfg: ConfigProjecao, lado: LadoTitulo, n: NaturezaProtheus | null): ClasseNatureza {
+  return (n && cfg.naturezas[chaveEscolhaNatureza(lado, n)]) || sugerirNatureza(lado, n).classe;
 }
 
-export function classeNatureza(cfg: ConfigProjecao, n: NaturezaProtheus | null): ClasseNatureza {
-  return (n && cfg.naturezas[n.descricao]) || classePadrao(n);
+/**
+ * Configurações gravadas antes da fase 21 guardavam a escolha pelo TEXTO da natureza do contas a pagar
+ * ("303002 - DESPESA - ...") com o valor "despesa". Passa para a chave nova ("pagar|303002") e "resultado".
+ */
+function migrarNaturezas(antigas: Record<string, string>): Record<string, ClasseNatureza> {
+  const novas: Record<string, ClasseNatureza> = {};
+  for (const [k, v] of Object.entries(antigas)) {
+    const classe: ClasseNatureza = v === 'fora' ? 'fora' : 'resultado';
+    if (/^(pagar|receber)\|/.test(k)) novas[k] = classe;
+    else novas[`pagar|${codigoNatureza(k) || k}`] = classe;
+  }
+  return novas;
 }
 
 /**
@@ -244,8 +259,8 @@ export function distribuirTitulos(
     if (antecipado) mes = mesAntecipacao;
     const classe: ClasseParcela =
       t.lado === 'receber'
-        ? clientesFora.has(t.participante) ? 'fora-entrada' : 'receita'
-        : classeNatureza(cfg, t.natureza) === 'fora' ? 'fora-saida' : 'despesa';
+        ? clientesFora.has(t.participante) || classeNatureza(cfg, 'receber', t.natureza) === 'fora' ? 'fora-entrada' : 'receita'
+        : classeNatureza(cfg, 'pagar', t.natureza) === 'fora' ? 'fora-saida' : 'despesa';
     const alerta = classe === 'receita' ? receitaNaoRural(t.historico) : null;
 
     // Divide pelo percentual; o último condômino fica com o arredondamento (soma exata).

@@ -185,15 +185,26 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 
 ## 8.5 Projeções com o Protheus (`src/protheus/`, `src/domain/projecao.ts`, `src/ui/projecoes/`, `src/report/projecao.ts`)
 - Terceiro módulo, À PARTE ("Projeções", simulação): nunca altera Validador, Painel, relatórios oficiais nem DIRPF.
-- Entrada: exportação .xlsx de contas a pagar e a receber do Protheus (aba "Export", só títulos em aberto, saldo > 0).
-  Lida no navegador por leitor próprio de ZIP/XML (`DecompressionStream`), sem biblioteca, num Web Worker.
-  Colunas pelo nome; lado pelo cabeçalho NomeFornecedor/NomeCliente; rodapé "Total" confere a soma.
+- Entrada: exportação .xlsx de contas a pagar e a receber do Protheus, em DOIS formatos: BI (aba "Export", Cod/Loja/Nome numa
+  coluna, natureza com descrição só no pagar, rodapé "Total" confere a soma) e "Listagem do Browse" feita direto no Protheus
+  (fase 21; título na 1ª linha, cabeçalho na 2ª, Fornecedor/Cliente + Loja + Nome separados, "Vencto Real" tem preferência
+  sobre "Vencimento", natureza só com o CÓDIGO nos dois lados, sem Total e sem filtro de data). Cabeçalho = 1ª linha entre as
+  10 primeiras com "Filial" e "Saldo". Lida no navegador por leitor próprio de ZIP/XML (`DecompressionStream`), num Web Worker.
+- Cadastro de naturezas (opcional, `protheus/naturezas.ts`): o worker reconhece pela coluna Codigo/Descricao (sem Saldo); pula
+  cabeçalhos repetidos de página; árvore por prefixo do código (`gruposDaNatureza`). `aplicarCadastro` completa descrição,
+  grupos e "Gera LCDPR ?" dos títulos (idempotente; ordem de envio dos arquivos não importa). Fica só na memória.
+- De-para natureza (`domain/deparaNaturezas.ts`, `sugerirNatureza`): "resultado" ou "fora", por palavras GENÉRICAS da descrição e,
+  se nada bater, dos grupos. Nada do plano de naturezas da empresa vai para o código (repo público). Regras com base legal
+  (IN SRF 83/2001 arts. 4º II e V, 8º, 9º e § 2º, conferidos em 07/12/2026); "duvidosa" = depende de fato que o cadastro não
+  mostra (arrendamento x parceria, uso do bem, sócio). Escolha da pessoa em `cfg.naturezas` com chave `lado|código`
+  (configs antigas migradas por `mesclarConfigSalva`); nas duvidosas a escolha fica guardada mesmo igual à sugestão.
+  A marcação "Gera LCDPR ?" do Protheus é só conferência (não decide; em 07/12 ela marcava Sim em aplicações e arrendamento).
 - Filial → CPF por PREFIXO (2 dígitos) com % (condomínio), configurado na tela; CPF vem do 0000 do LCDPR, nunca do código.
   Filiais fora do livro caixa (padrão 0701, 0709, 1501, 1601, 1701; filial-padrão nova entra na configuração salva por `mesclarConfigSalva` sem desfazer o que a pessoa tirou) num bloco à parte, somam só com a chave ligada.
 - Tipo PR = provisão (linha à parte, chave). PA/RA/NCC/NDF e tipos com "-" nunca entram. Atrasado (vencimento < data de
-  referência) entra no primeiro mês da projeção (chave). Natureza (só no pagar) → despesa rural ou fora do resultado
-  (empréstimo, financiamento, aplicação: só no caixa). Receber sem natureza = receita rural, com `receitaNaoRural` no
-  histórico e opção de tirar o cliente.
+  referência) entra no primeiro mês da projeção (chave). Natureza → receita/despesa rural ou fora do resultado
+  (empréstimo, aplicação, retirada, terra nua: só no caixa); receber com natureza "fora" = `fora-entrada`. Receber sem natureza
+  (BI) = receita rural, com `receitaNaoRural` no histórico e opção de tirar o cliente.
 - Projeção começa SEMPRE no mês da data de referência (a exportação só traz o que está em aberto nela). Mês coberto pelo LCDPR
   e pela projeção = "misto" (realizado do LCDPR + títulos); meses entre o fim do LCDPR e a referência = "sem dados" com aviso.
   O card "Realizado" mostra a data do último lançamento (não o DT_FIN do 0000, que pode ser 31/12 numa prévia).
@@ -291,6 +302,9 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   quadro real x 20% fica em 7,5 pt no retrato, sem "R$" nas células, para caber nos 182 mm); (3) Planejamento do Painel com o
   quadro geral dos produtores primeiro e cada CPF em página nova; (4) "Caixa mês a mês" (gráfico + tabela) saiu do relatório
   impresso das Projeções e, na tela, virou um bloco fechado.
+- 07/12/2026: fase 21. Ananda passou a exportar o contas a pagar/receber DIRETO do Protheus ("mais assertiva e atualizada" que o
+  BI) e enviou o cadastro de naturezas. O painel aceita os dois formatos e o cadastro; de-para sugerido com as duvidosas primeiro
+  na tela. Leitor do .xlsx ~2x mais rápido (RegExp de atributo em cache): 143 mil linhas do receber em ~6 s no worker.
 - 07/12/2026: fase 22. Ananda: relatório de Planejamento "amontoado" (cuidados na mesma folha do último CPF) e quer clareza,
   sem escritas adicionais. Relatórios de Planejamento (Painel e Projeções) ficam LIMPOS: só cabeçalho, quadros, tabela de
   indicadores (`linhaEquilibrio`, prejuízo, provisões) e plano de ação. Memória do imposto vira linhas da tabela (alíquota,

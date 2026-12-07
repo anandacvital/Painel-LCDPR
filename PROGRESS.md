@@ -198,11 +198,15 @@ _Última atualização: 07/12/2026 (fase 16)_
 - Escolha do papel no menu de impressão, na aba Planejamento e nas Projeções; letra maior; geral + um CPF por página no
   Planejamento; caixa mês a mês fora do impresso das Projeções (na tela, bloco fechado). 225 testes. Fase 19 na `main` (PR #25).
 
+### Fase 21 — Exportação direta do Protheus + cadastro de naturezas (branch `fase-21-protheus-direto`, 07/12/2026)
+- Leitura da "Listagem do Browse" (pagar e receber, natureza por código, Vencto Real), cadastro de naturezas opcional, de-para
+  sugerido (resultado/fora, duvidosas marcadas) também no contas a receber. 250 testes. Fase 20 na `main` (PR #26).
+
 ### Fase 22 — Relatório de Planejamento limpo (branch `fase-22-relatorio-limpo`, 07/12/2026)
-- Sem textos explicativos: indicadores em tabela; cuidados e base legal opcionais e em página própria. 225 testes.
+- Sem textos explicativos: indicadores em tabela; cuidados e base legal opcionais e em página própria. 252 testes (com a fase 21). Fase 21 na `main` (PR #27).
 
 ## Em andamento
-- PRs das fases 21 e 22 (aguardando confirmação da Ananda para o merge).
+- Nada em aberto: fases 21 e 22 publicadas.
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

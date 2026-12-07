@@ -4,6 +4,7 @@
  * - distribuição dos títulos por CPF (condomínio 50/50, filiais fora, empresas, PA, provisão);
  * - caixa mês a mês, IRPF projetado e conferência de possíveis baixas.
  */
+import { sugerirNatureza } from '../src/domain/deparaNaturezas';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
@@ -11,7 +12,6 @@ import { analisarBytes } from '../src/parser/analisar';
 import { formatarReais } from '../src/domain/dinheiro';
 import { totalizar } from '../src/domain/agregacoes';
 import {
-  classePadrao,
   chaveTitulo,
   distribuirTitulos,
   mesclarConfigSalva,
@@ -122,9 +122,9 @@ describe('distribuição dos títulos', () => {
     expect(rec).toMatchObject({ atrasado: true, mes: '2026-12', classe: 'receita', diasAtraso: 119 });
     expect(emp!.classe).toBe('fora-saida');
     expect(apl!.classe).toBe('fora-saida');
-    expect(classePadrao({ codigo: '303002', descricao: '303002 - DESPESA - COMBUSTIVEIS' })).toBe('despesa');
+    expect(sugerirNatureza('pagar', { codigo: '303002', descricao: '303002 - DESPESA - COMBUSTIVEIS' }).classe).toBe('resultado');
     // A pessoa pode mudar a classificação.
-    const d2 = distribuirTitulos(titulos, config({ naturezas: { '920001 - DESPESA - EMPRESTIMOS E FINANCIAMENTOS': 'despesa' } }), '2026-12-07');
+    const d2 = distribuirTitulos(titulos, config({ naturezas: { 'pagar|920001': 'resultado' } }), '2026-12-07');
     expect(d2.parcelas[1]!.classe).toBe('despesa');
   });
 
