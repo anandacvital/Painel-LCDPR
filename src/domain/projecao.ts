@@ -58,10 +58,31 @@ export interface ConfigProjecao {
   incluirAtrasados: boolean;
   /** Simular também as filiais fora do livro caixa (desligado por padrão). */
   incluirFiliaisFora: boolean;
+  /**
+   * Filiais-padrão que esta configuração já conhece. Serve para, quando a lista padrão ganha
+   * uma filial nova, acrescentá-la a uma configuração salva sem desfazer o que a pessoa tirou.
+   */
+  filiaisForaPadraoVistas?: string[];
 }
 
-/** Filiais que a Ananda informou que não entram no livro caixa (07/12/2026). */
-export const FILIAIS_FORA_PADRAO: readonly string[] = ['0701', '1501', '1601', '1701'];
+/** Filiais que a Ananda informou que não entram no livro caixa (07/12/2026; 0709 acrescentada no mesmo dia). */
+export const FILIAIS_FORA_PADRAO: readonly string[] = ['0701', '0709', '1501', '1601', '1701'];
+
+/** Lista padrão da primeira versão (antes de existir `filiaisForaPadraoVistas`). */
+const FILIAIS_FORA_PADRAO_V1: readonly string[] = ['0701', '1501', '1601', '1701'];
+
+/**
+ * Configuração salva neste computador + padrões atuais. Campos novos ganham o valor padrão e
+ * filiais-padrão novas entram em `filiaisFora`; uma filial que a pessoa tirou de propósito não volta.
+ */
+export function mesclarConfigSalva(salva: Partial<ConfigProjecao>): ConfigProjecao {
+  const cfg: ConfigProjecao = { ...novaConfigProjecao(), ...salva };
+  const vistas = salva.filiaisForaPadraoVistas ?? (salva.filiaisFora ? FILIAIS_FORA_PADRAO_V1 : FILIAIS_FORA_PADRAO);
+  const novas = FILIAIS_FORA_PADRAO.filter((f) => !vistas.includes(f) && !cfg.filiaisFora.includes(f));
+  cfg.filiaisFora = [...cfg.filiaisFora, ...novas];
+  cfg.filiaisForaPadraoVistas = [...FILIAIS_FORA_PADRAO];
+  return cfg;
+}
 
 export function novaConfigProjecao(): ConfigProjecao {
   return {
@@ -72,6 +93,7 @@ export function novaConfigProjecao(): ConfigProjecao {
     incluirProvisoes: false,
     incluirAtrasados: true,
     incluirFiliaisFora: false,
+    filiaisForaPadraoVistas: [...FILIAIS_FORA_PADRAO],
   };
 }
 

@@ -182,8 +182,12 @@ _Última atualização: 07/12/2026 (fase 16)_
   e no relatório do planejamento.
 - 222 testes.
 
+### Fase 17 — Filial 0709 fora das Projeções (branch `fase-17-filial-0709`, 07/12/2026)
+- 0709 entra na lista padrão de filiais fora do livro caixa; quem já tinha a configuração salva recebe a 0709 sem perder
+  as escolhas anteriores. Fase 16 já está na `main` (PR #22).
+
 ## Em andamento
-- PR da fase 16 (aguardando confirmação da Ananda para o merge).
+- PR da fase 17 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

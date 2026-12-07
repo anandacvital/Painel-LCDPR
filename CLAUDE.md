@@ -189,7 +189,7 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   Lida no navegador por leitor próprio de ZIP/XML (`DecompressionStream`), sem biblioteca, num Web Worker.
   Colunas pelo nome; lado pelo cabeçalho NomeFornecedor/NomeCliente; rodapé "Total" confere a soma.
 - Filial → CPF por PREFIXO (2 dígitos) com % (condomínio), configurado na tela; CPF vem do 0000 do LCDPR, nunca do código.
-  Filiais fora do livro caixa (padrão 0701, 1501, 1601, 1701) num bloco à parte, somam só com a chave ligada.
+  Filiais fora do livro caixa (padrão 0701, 0709, 1501, 1601, 1701; filial-padrão nova entra na configuração salva por `mesclarConfigSalva` sem desfazer o que a pessoa tirou) num bloco à parte, somam só com a chave ligada.
 - Tipo PR = provisão (linha à parte, chave). PA/RA/NCC/NDF e tipos com "-" nunca entram. Atrasado (vencimento < data de
   referência) entra no primeiro mês da projeção (chave). Natureza (só no pagar) → despesa rural ou fora do resultado
   (empréstimo, financiamento, aplicação: só no caixa). Receber sem natureza = receita rural, com `receitaNaoRural` no
