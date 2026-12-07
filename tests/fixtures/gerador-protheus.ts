@@ -129,8 +129,23 @@ export function gerarTitulos(lado: 'pagar' | 'receber', semente: number): LinhaT
   return linhas;
 }
 
+/**
+ * Formato da planilha: "bi" = exportação do BI (aba "Export", coluna Cod/Loja/Nome, natureza com
+ * descrição, linhas Total e Filtros); "protheus" = "Listagem do Browse" feita direto no Protheus
+ * (título na 1ª linha, cliente/fornecedor, loja e nome separados, Vencto Real, natureza só com o
+ * CÓDIGO nos dois lados, sem Total).
+ */
+export type FormatoExportacao = 'bi' | 'protheus';
+
+/** Natureza sintética do contas a receber no formato "protheus" (o BI não traz natureza no receber). */
+function naturezaReceber(t: LinhaTitulo, i: number): string {
+  if (/ARRENDAMENTO/.test(t.historico)) return '810002';
+  return i % 10 === 3 ? '820001' : '810001';
+}
+
 /** Monta a planilha .xlsx (bytes) no mesmo formato da exportação. */
-export function montarXlsx(lado: 'pagar' | 'receber', titulos: LinhaTitulo[], comprimir?: (d: Uint8Array) => Uint8Array): Uint8Array {
+export function montarXlsx(lado: 'pagar' | 'receber', titulos: LinhaTitulo[], comprimir?: (d: Uint8Array) => Uint8Array, formato: FormatoExportacao = 'bi'): Uint8Array {
+  if (formato === 'protheus') return montarXlsxProtheus(lado, titulos, comprimir);
   const cabecalho =
     lado === 'pagar'
       ? ['Filial', 'Título', 'Parcela', 'Tipo', 'Cod/Loja/NomeFornecedor', 'Original', 'Histórico', 'Data Vencimento', 'Valor Original', 'Saldo', 'IND']
@@ -151,14 +166,80 @@ export function montarXlsx(lado: 'pagar' | 'receber', titulos: LinhaTitulo[], co
     valores: ['Filtros aplicados:\nData é igual a ou está depois de 01/01/2026 e está antes de 01/01/2028\nSALDO maior que 0'],
   });
 
+  return planilhaXlsx(linhas, 'Export', comprimir);
+}
+
+function montarXlsxProtheus(lado: 'pagar' | 'receber', titulos: LinhaTitulo[], comprimir?: (d: Uint8Array) => Uint8Array): Uint8Array {
+  const quem = lado === 'pagar' ? ['Fornecedor', 'Loja', 'Nome Fornece'] : ['Cliente', 'Loja', 'Nome Cliente'];
+  const cabecalho = ['Filial', 'Prefixo', 'No. Titulo', 'Parcela', 'Tipo', ...quem, 'DT Emissao', 'Vencimento', 'Vencto Real', 'Vlr.Titulo', 'Saldo', 'Natureza', 'Historico'];
+  const linhas: { valores: Valor[]; data?: number[] }[] = [
+    { valores: [lado === 'pagar' ? 'Contas a Pagar' : 'Contas a Receber'] },
+    { valores: cabecalho },
+  ];
+  titulos.forEach((t, i) => {
+    const [cod = '', loja = '', ...nome] = t.participante.split(' - ');
+    // Vencto Real = data em que o banco paga/recebe: às vezes 2 dias depois do vencimento.
+    const real = i % 7 === 0 ? new Date(Date.parse(`${t.vencimento}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10) : t.vencimento;
+    const natureza = lado === 'pagar' ? (/^(\d+)/.exec(t.natureza)?.[1] ?? t.natureza.split(' ')[0] ?? '') : naturezaReceber(t, i);
+    linhas.push({
+      valores: [t.filial.replace(' - ', '-'), 'EX', t.titulo, t.parcela, t.tipo, cod, loja, nome.join(' - '), serialExcel('2026-01-02'), serialExcel(t.vencimento), serialExcel(real), t.valor, t.saldo, natureza, t.historico],
+      data: [8, 9, 10],
+    });
+  });
+  return planilhaXlsx(linhas, 'Listagem do Browse', comprimir);
+}
+
+/**
+ * Cadastro de naturezas SINTÉTICO no formato da "Listagem do Browse" do Protheus: linhas do
+ * relatório (Dt.Ref, Hora), cabeçalho Codigo/Descricao repetido a cada "página", grupos sintéticos.
+ */
+export function montarCadastroNaturezas(comprimir?: (d: Uint8Array) => Uint8Array): Uint8Array {
+  const cab = ['Codigo', 'Descricao', 'Calcula IRRF', 'Tipo Naturez', 'Uso Natureza', 'Gera LCDPR ?'];
+  const n = (codigo: string, descricao: string, sintetica: boolean, uso: string, lcdpr: string): Valor[] =>
+    [codigo, descricao, 'Nao', sintetica ? 'Sintetico' : 'Analitico', uso, lcdpr];
+  const linhas: { valores: Valor[] }[] = [
+    { valores: ['Dt.Ref: 01/12/2026'] }, { valores: [] }, { valores: ['Hora: 08:00:00'] }, { valores: [] },
+    { valores: cab },
+    { valores: n('8', 'RECEITAS', true, 'Livre', '') },
+    { valores: n('81', 'RECEITAS OPERACIONAIS', true, 'Contas a receber', '') },
+    { valores: n('810001', 'RECEITA - VENDA DE GRAOS', false, 'Contas a receber', 'Sim') },
+    { valores: n('810002', 'RECEITA - ARRENDAMENTO DE PASTOS', false, 'Contas a receber', 'Sim') },
+    { valores: n('82', 'RECEITAS DE EMPRESTIMOS E APLICACOES', true, 'Livre', '') },
+    { valores: n('820001', 'RECEITA - EMPRESTIMOS', false, 'Contas a receber', 'Não') },
+    { valores: n('9', 'DESPESAS', true, 'Contas a pagar', '') },
+    { valores: n('91', 'DESPESAS OPERACIONAIS', true, 'Contas a pagar', '') },
+    { valores: n('910001', 'DESPESA - COMBUSTIVEIS', false, 'Contas a pagar', 'Sim') },
+    { valores: n('910002', 'DESPESA - PECAS PARA MANUTENCAO', false, 'Contas a pagar', 'Sim') },
+    { valores: n('910003', 'DESPESA - FERTILIZANTES E CORRETIVOS', false, 'Contas a pagar', 'Sim') },
+    { valores: [] },
+    { valores: ['Dt.Ref: 01/12/2026'] },
+    { valores: cab }, // cabeçalho repetido da "página 2"
+    { valores: n('910004', 'DESPESA - DEFENSIVOS AGRICOLAS', false, 'Contas a pagar', 'Sim') },
+    { valores: n('910005', 'DESPESA - SERVICOS DE TERCEIROS PF', false, 'Contas a pagar', 'Sim') },
+    { valores: n('910006', 'DESPESA - ARRENDAMENTO DE TERRAS', false, 'Contas a pagar', 'Sim') },
+    { valores: n('92', 'EMPRESTIMOS E FINANCIAMENTOS', true, 'Contas a pagar', '') },
+    { valores: n('920001', 'DESPESA - EMPRESTIMOS E FINANCIAMENTOS', false, 'Contas a pagar', '') },
+    { valores: n('93', 'INVESTIMENTOS', true, 'Livre', '') },
+    { valores: n('930001', 'INVESTIMENTO - MAQUINAS E IMPLEMENTOS', false, 'Contas a pagar', 'Sim') },
+    { valores: n('930002', 'AQUISICAO - IMOVEIS RURAIS VTN', false, 'Contas a pagar', 'Não') },
+    { valores: n('94', 'DESPESAS DOS SOCIOS (COMPARTILHADO)', true, 'Livre', '') },
+    { valores: n('940001', 'DESPESA - FAZENDA SEDE EXEMPLO', false, 'Livre', 'Sim') },
+    { valores: n('APLICACAO', 'NATUREZA APLICACOES', false, 'Livre', 'Sim') },
+  ];
+  return planilhaXlsx(linhas, '01-0101 - Listagem do Browse', comprimir);
+}
+
+/** Planilha .xlsx de uma aba (células de texto em linha, números e datas com estilo dd/mm/aaaa). */
+function planilhaXlsx(linhas: { valores: Valor[]; data?: number | number[] }[], nomeAba: string, comprimir?: (d: Uint8Array) => Uint8Array): Uint8Array {
   const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const celula = (v: Valor, data: boolean): string => {
     if (v === null || v === '') return '<x:c />';
     if (typeof v === 'number') return `<x:c${data ? ' s="1"' : ''}><x:v>${v}</x:v></x:c>`;
     return `<x:c t="inlineStr"><x:is><x:t>${esc(v)}</x:t></x:is></x:c>`;
   };
+  const ehData = (l: { data?: number | number[] }, i: number): boolean => (Array.isArray(l.data) ? l.data.includes(i) : i === l.data);
   const corpo = linhas
-    .map((l) => `<x:row>${l.valores.map((v, i) => celula(v, i === l.data)).join('')}</x:row>`)
+    .map((l) => `<x:row>${l.valores.map((v, i) => celula(v, ehData(l, i))).join('')}</x:row>`)
     .join('');
   const ns = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
   const nsR = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -173,7 +254,7 @@ export function montarXlsx(lado: 'pagar' | 'receber', titulos: LinhaTitulo[], co
     ],
     [
       'xl/workbook.xml',
-      `<?xml version="1.0" encoding="utf-8"?><x:workbook ${ns}><x:sheets><x:sheet name="Export" sheetId="1" r:id="Rexemplo1" ${nsR} /></x:sheets></x:workbook>`,
+      `<?xml version="1.0" encoding="utf-8"?><x:workbook ${ns}><x:sheets><x:sheet name="${esc(nomeAba)}" sheetId="1" r:id="Rexemplo1" ${nsR} /></x:sheets></x:workbook>`,
     ],
     [
       'xl/_rels/workbook.xml.rels',

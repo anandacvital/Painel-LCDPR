@@ -17,8 +17,8 @@ import { formatarCpfCnpj } from '../../domain/documentos';
 import { AVISO_ESTIMATIVA } from '../../domain/irpf';
 import { melhorImposto } from '../../domain/planejamento';
 import {
+  chaveEscolhaNatureza,
   classeNatureza,
-  classePadrao,
   distribuirTitulos,
   chaveTitulo,
   fimDoLcdpr,
@@ -35,7 +35,9 @@ import {
   type ParcelaTitulo,
 } from '../../domain/projecao';
 import type { ArquivoLcdpr, ResultadoAnalise } from '../../parser/modelo';
-import type { ExportacaoProtheus, LadoTitulo, TituloProtheus } from '../../protheus/titulos';
+import type { CadastroNaturezas } from '../../protheus/naturezas';
+import { aplicarCadastro, type ExportacaoProtheus, type LadoTitulo, type TituloProtheus } from '../../protheus/titulos';
+import { sugerirNatureza } from '../../domain/deparaNaturezas';
 import { gerarCsv } from '../../report/csv';
 import { AVISO_PROJECAO, blocoIrpfProjetado, desenharGraficoProjecao, imprimirProjecao, tabelaMensalProjecao } from '../../report/projecao';
 import { imprimirPlanejamentoProjecao, imprimirSelecionados, type DadosPlanejamentoProjecao } from '../../report/planejamentoProjecao';
@@ -50,6 +52,8 @@ const TODOS = 'todos';
 export interface EstadoProjecoes {
   pagar: ExportacaoProtheus | null;
   receber: ExportacaoProtheus | null;
+  /** Cadastro de naturezas do Protheus (opcional): dá descrição e grupo aos códigos. Só na memória. */
+  naturezas: CadastroNaturezas | null;
   config: ConfigProjecao;
   produtor: string;
   ano: number | null;
@@ -75,7 +79,7 @@ export function hojeLocal(agora = new Date()): string {
 }
 
 export function novoEstadoProjecoes(config: ConfigProjecao): EstadoProjecoes {
-  return { pagar: null, receber: null, config, produtor: TODOS, ano: null, anoManual: false, hoje: hojeLocal(), mensagem: '', lista: null, antecipar: new Set(), blocos: {} };
+  return { pagar: null, receber: null, naturezas: null, config, produtor: TODOS, ano: null, anoManual: false, hoje: hojeLocal(), mensagem: '', lista: null, antecipar: new Set(), blocos: {} };
 }
 
 const ROTULO_LADO: Record<LadoTitulo, string> = { pagar: 'Contas a pagar', receber: 'Contas a receber' };
@@ -85,7 +89,18 @@ export async function importarPlanilhas(estado: EstadoProjecoes, arquivos: reado
   const msgs: string[] = [];
   for (const arq of arquivos) {
     try {
-      const exp = await lerPlanilhaProtheus(arq);
+      const planilha = await lerPlanilhaProtheus(arq);
+      if (planilha.tipo === 'naturezas') {
+        estado.naturezas = planilha.cadastro;
+        // Completa os títulos já carregados (a ordem de envio dos arquivos não importa).
+        for (const lado of ['pagar', 'receber'] as const) {
+          const e = estado[lado];
+          if (e) estado[lado] = { ...e, titulos: aplicarCadastro(e.titulos, estado.naturezas) };
+        }
+        msgs.push(`${arq.name}: cadastro de naturezas, ${numeroBR(Object.keys(planilha.cadastro.itens).length)} naturezas.`);
+        continue;
+      }
+      const exp = { ...planilha.exportacao, titulos: aplicarCadastro(planilha.exportacao.titulos, estado.naturezas) };
       estado[exp.lado] = exp;
       msgs.push(`${arq.name}: ${ROTULO_LADO[exp.lado].toLowerCase()}, ${numeroBR(exp.titulos.length)} títulos.${exp.avisos.length ? ` ${exp.avisos.slice(0, 3).join(' ')}` : ''}`);
     } catch (e) {
@@ -135,7 +150,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       <p class="ajuda">${esc(AVISO_PROJECAO)}</p>
       <label class="area-arquivo area-protheus" data-area-protheus>
         <strong>Arraste aqui as planilhas de contas a pagar e a receber do Protheus (.xlsx)</strong>
-        <p>ou clique para escolher. Exporte só os títulos em aberto (saldo maior que zero), sem data inicial.</p>
+        <p>ou clique para escolher. Exporte só os títulos em aberto (saldo maior que zero), sem data inicial. Aceita a exportação do BI e a "Listagem do Browse" feita direto no Protheus; junto, pode vir o cadastro de naturezas.</p>
         <input type="file" accept=".xlsx" multiple hidden data-entrada-protheus />
       </label>
       ${estado.mensagem ? `<p class="status" role="status">${esc(estado.mensagem)}</p>` : ''}
@@ -144,6 +159,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
           const exp = estado[lado];
           return `<li><strong>${ROTULO_LADO[lado]}:</strong> ${exp ? `${numeroBR(exp.titulos.length)} títulos${exp.filtros ? ` <small>(filtro da exportação: ${esc(exp.filtros.replace(/\n/g, '; '))})</small>` : ''} <button type="button" class="botao-link" data-tirar-planilha="${lado}">tirar</button>` : '<span class="ajuda">não carregada</span>'}</li>`;
         }).join('')}
+        <li><strong>Cadastro de naturezas:</strong> ${estado.naturezas ? `${numeroBR(Object.keys(estado.naturezas.itens).length)} naturezas <button type="button" class="botao-link" data-tirar-planilha="naturezas">tirar</button>` : '<span class="ajuda">não carregado (opcional: dá a descrição dos códigos)</span>'}</li>
       </ul>
     </section>`;
 
@@ -234,7 +250,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
     </section>
     ${blocoAtrasados(parcelasSel, baixas, cfg)}
     ${blocoReceitasSuspeitas(parcelasSel, cfg)}
-    ${blocoNaturezas(titulos, cfg)}
+    ${blocoNaturezas(titulos, cfg, !!estado.naturezas)}
     ${blocoForaDaProjecao(dist, produtores)}
   `;
 
@@ -333,7 +349,9 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
     s.addEventListener('change', () => {
       const chave = s.dataset.natureza!;
       const escolha = s.value as ClasseNatureza;
-      if (escolha === classePadrao({ codigo: '', descricao: chave })) delete cfg.naturezas[chave];
+      // Escolher de novo a sugestão do painel em natureza NÃO duvidosa = voltar ao padrão.
+      // Nas duvidosas a escolha fica guardada mesmo igual à sugestão: é a confirmação da pessoa.
+      if (escolha === s.dataset.sugestao && s.dataset.duvidosa !== 'sim') delete cfg.naturezas[chave];
       else cfg.naturezas[chave] = escolha;
       mudouConfig();
     });
@@ -343,13 +361,6 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       const cliente = b.dataset.clienteFora!;
       cfg.clientesFora = cfg.clientesFora.includes(cliente) ? cfg.clientesFora.filter((c) => c !== cliente) : [...cfg.clientesFora, cliente];
       mudouConfig();
-    });
-  });
-  raiz.querySelectorAll<HTMLButtonElement>('[data-tirar-planilha]').forEach((b) => {
-    b.addEventListener('click', () => {
-      estado[b.dataset.tirarPlanilha as LadoTitulo] = null;
-      estado.mensagem = '';
-      redesenhar();
     });
   });
   raiz.querySelector<HTMLButtonElement>('[data-csv-projecao]')?.addEventListener('click', () => {
@@ -402,13 +413,20 @@ function premissas(cfg: ConfigProjecao): string[] {
     `Títulos em atraso: ${cfg.incluirAtrasados ? 'incluídos no primeiro mês da projeção' : 'fora da soma'}.`,
     `Filiais fora do livro caixa (${cfg.filiaisFora.join(', ') || 'nenhuma'}): ${cfg.incluirFiliaisFora ? 'incluídas nesta simulação' : 'fora da simulação'}.`,
     'Empréstimos, financiamentos e aplicações: só no caixa total, fora do resultado e do IRPF. Adiantamentos (PA/RA) e créditos (NCC/NDF) não entram.',
-    'Contas a receber sem natureza no Protheus: todo recebimento é tratado como receita rural, salvo clientes marcados como fora.',
+    'Naturezas: receita/despesa rural ou fora do resultado conforme a tabela de naturezas (sugestão do painel ou escolha da pessoa). Recebimento sem natureza é tratado como receita rural, salvo clientes marcados como fora.',
   ];
 }
 
 function ligarImportacao(raiz: HTMLElement, estado: EstadoProjecoes, produtores: readonly { cpf: string; nome: string }[], redesenhar: () => void): void {
   const area = raiz.querySelector<HTMLLabelElement>('[data-area-protheus]');
   const entrada = raiz.querySelector<HTMLInputElement>('[data-entrada-protheus]');
+  raiz.querySelectorAll<HTMLButtonElement>('[data-tirar-planilha]').forEach((b) => {
+    b.addEventListener('click', () => {
+      estado[b.dataset.tirarPlanilha as LadoTitulo | 'naturezas'] = null;
+      estado.mensagem = '';
+      redesenhar();
+    });
+  });
   if (!area || !entrada) return;
   const receber = async (lista: FileList | null): Promise<void> => {
     if (!lista?.length) return;
@@ -608,7 +626,7 @@ function blocoReceitasSuspeitas(parcelas: readonly ParcelaTitulo[], cfg: ConfigP
   return `
     <details class="card" data-bloco="receitas">
       <summary><strong>Recebimentos que podem não ser receita rural</strong> <span class="ajuda">${porCliente.size} cliente(s) com aviso · ${cfg.clientesFora.length} fora da receita</span></summary>
-      <p class="ajuda">O contas a receber não traz natureza. O painel confere o histórico com as mesmas regras do Validador: arrendamento ou aluguel (IN SRF nº 83/2001, art. 4º, V), venda de terra nua (art. 9º, § 2º, ganho de capital) e venda de imobilizado (art. 5º, § 2º, III).</p>
+      <p class="ajuda">Além da natureza, o painel confere o histórico com as mesmas regras do Validador: arrendamento ou aluguel (IN SRF nº 83/2001, art. 4º, V), venda de terra nua (art. 9º, § 2º, ganho de capital) e venda de imobilizado (art. 5º, § 2º, III).</p>
       <ul class="lista-clientes">
         ${[...porCliente.entries()].map(([cliente, c]) => `
           <li><span>${esc(cliente)} · ${[...c.regras].map((r) => ROTULO[r] ?? r).join(', ')} · ${formatarReais(c.valor)}</span>
@@ -620,35 +638,57 @@ function blocoReceitasSuspeitas(parcelas: readonly ParcelaTitulo[], cfg: ConfigP
     </details>`;
 }
 
-/** De-para das naturezas do contas a pagar: despesa rural ou fora do resultado. */
-function blocoNaturezas(titulos: readonly TituloProtheus[], cfg: ConfigProjecao): string {
-  const porNatureza = new Map<string, { quantidade: number; saldo: Centavos }>();
+/**
+ * De-para das naturezas (pagar e receber): resultado (receita/despesa rural) ou fora do resultado.
+ * Mostra só as naturezas das filiais ligadas a produtores (a exportação traz todas as empresas).
+ * As duvidosas vêm primeiro: é nelas que a pessoa precisa decidir.
+ */
+function blocoNaturezas(titulos: readonly TituloProtheus[], cfg: ConfigProjecao, temCadastro: boolean): string {
+  const comVinculo = Object.keys(cfg.vinculos).length > 0;
+  const porNatureza = new Map<string, { lado: LadoTitulo; n: NonNullable<TituloProtheus['natureza']>; quantidade: number; saldo: Centavos }>();
+  let semDescricao = false;
   for (const t of titulos) {
-    if (t.lado !== 'pagar' || !t.natureza) continue;
-    const n = porNatureza.get(t.natureza.descricao) ?? { quantidade: 0, saldo: 0 };
+    if (!t.natureza || t.situacao === 'compensacao') continue;
+    if (comVinculo && !cfg.vinculos[t.prefixo]) continue;
+    const chave = chaveEscolhaNatureza(t.lado, t.natureza);
+    const n = porNatureza.get(chave) ?? { lado: t.lado, n: t.natureza, quantidade: 0, saldo: 0 };
     n.quantidade++;
     n.saldo += t.saldo;
-    porNatureza.set(t.natureza.descricao, n);
+    porNatureza.set(chave, n);
+    if (!t.natureza.grupos && t.natureza.descricao === t.natureza.codigo) semDescricao = true;
   }
   if (!porNatureza.size) return '';
-  const lista = [...porNatureza.entries()].sort((a, b) => b[1].saldo - a[1].saldo);
-  const foraCount = lista.filter(([d]) => classeNatureza(cfg, { codigo: '', descricao: d }) === 'fora').length;
+  const linhas = [...porNatureza.entries()].map(([chave, x]) => {
+    const sugestao = sugerirNatureza(x.lado, x.n);
+    const classe = classeNatureza(cfg, x.lado, x.n);
+    return { chave, ...x, sugestao, classe, ajustada: chave in cfg.naturezas };
+  });
+  linhas.sort((a, b) => Number(b.sugestao.duvidosa && !b.ajustada) - Number(a.sugestao.duvidosa && !a.ajustada) || a.lado.localeCompare(b.lado) || b.saldo - a.saldo);
+  const fora = linhas.filter((l) => l.classe === 'fora').length;
+  const conferir = linhas.filter((l) => l.sugestao.duvidosa && !l.ajustada).length;
+  const rotuloResultado = (lado: LadoTitulo): string => (lado === 'receber' ? 'Receita rural' : 'Despesa rural');
   return `
-    <details class="card" data-bloco="naturezas">
-      <summary><strong>Naturezas do contas a pagar</strong> <span class="ajuda">${lista.length} naturezas · ${foraCount} fora do resultado</span></summary>
-      <p class="ajuda">Despesa rural entra no resultado e no IRPF. "Fora do resultado" (empréstimos, financiamentos, aplicações) só mexe no caixa total. O painel sugere pelo nome; mude onde precisar. Investimentos na atividade (máquinas, benfeitorias) são despesa no pagamento (Lei nº 8.023/1990, art. 4º, § 2º).</p>
+    <details class="card" data-bloco="naturezas" ${conferir ? 'open' : ''}>
+      <summary><strong>Naturezas: receita/despesa rural ou fora do resultado</strong> <span class="ajuda">${linhas.length} naturezas · ${fora} fora do resultado${conferir ? ` · ${conferir} para conferir` : ''}</span></summary>
+      <p class="ajuda">Receita e despesa rural entram no resultado e no IRPF. "Fora do resultado" (empréstimos, aplicações, retiradas, terra nua) só mexe no caixa total. O painel sugere pela descrição e pelo grupo da natureza; as marcadas com ⚠ dependem de um fato que o cadastro não mostra: decida e a escolha fica guardada. Investimentos na atividade (máquinas, benfeitorias) são despesa no pagamento (Lei nº 8.023/1990, art. 4º; IN SRF nº 83/2001, art. 8º).</p>
+      ${semDescricao && !temCadastro ? `<p class="status" role="note">${iconeInfo}A exportação traz só o código da natureza. Carregue também o <strong>cadastro de naturezas</strong> do Protheus (.xlsx) na área acima para ver a descrição e a sugestão completa.</p>` : ''}
       <div class="tabela-rolagem">
         <table class="tabela tabela-compacta">
-          <thead><tr><th>Natureza (Protheus)</th><th class="num">Títulos</th><th class="num">Saldo em aberto (todas as filiais)</th><th>Tratamento</th></tr></thead>
+          <thead><tr><th>Lado</th><th>Natureza (Protheus)</th><th class="num">Títulos</th><th class="num">Saldo em aberto${comVinculo ? ' (filiais dos produtores)' : ''}</th><th>Gera LCDPR? (cadastro)</th><th>Tratamento</th><th>Por quê</th></tr></thead>
           <tbody>
-            ${lista.map(([d, n]) => {
-              const classe = classeNatureza(cfg, { codigo: '', descricao: d });
-              const ajustada = d in cfg.naturezas;
-              return `<tr><td>${esc(d)}</td><td class="num">${numeroBR(n.quantidade)}</td><td class="num">${formatarReais(n.saldo)}</td>
-                <td><select data-natureza="${esc(d)}" aria-label="Tratamento de ${esc(d)}">
-                  <option value="despesa" ${classe === 'despesa' ? 'selected' : ''}>Despesa rural</option>
-                  <option value="fora" ${classe === 'fora' ? 'selected' : ''}>Fora do resultado</option>
-                </select>${ajustada ? ' <small>(ajustado)</small>' : ''}</td></tr>`;
+            ${linhas.map((l) => {
+              const lcdpr = l.n.geraLcdpr === true ? 'Sim' : l.n.geraLcdpr === false ? 'Não' : '—';
+              const diverge = (l.n.geraLcdpr === true && l.classe === 'fora') || (l.n.geraLcdpr === false && l.classe === 'resultado');
+              return `<tr${l.sugestao.duvidosa && !l.ajustada ? ' class="linha-alerta"' : ''}>
+                <td>${l.lado === 'receber' ? 'Receber' : 'Pagar'}</td>
+                <td>${esc(l.n.descricao)}${l.n.grupos ? `<br><small>${esc(l.n.grupos)}</small>` : ''}</td>
+                <td class="num">${numeroBR(l.quantidade)}</td><td class="num">${formatarReais(l.saldo)}</td>
+                <td>${lcdpr}${diverge ? ' <small>(difere do tratamento)</small>' : ''}</td>
+                <td><select data-natureza="${esc(l.chave)}" data-sugestao="${l.sugestao.classe}" data-duvidosa="${l.sugestao.duvidosa ? 'sim' : 'nao'}" aria-label="Tratamento de ${esc(l.n.descricao)}">
+                  <option value="resultado" ${l.classe === 'resultado' ? 'selected' : ''}>${rotuloResultado(l.lado)}</option>
+                  <option value="fora" ${l.classe === 'fora' ? 'selected' : ''}>Fora do resultado</option>
+                </select>${l.ajustada ? ' <small>(sua escolha)</small>' : ''}</td>
+                <td><small>${l.sugestao.duvidosa && !l.ajustada ? '⚠ ' : ''}${esc(l.sugestao.motivo)}</small></td></tr>`;
             }).join('')}
           </tbody>
         </table>

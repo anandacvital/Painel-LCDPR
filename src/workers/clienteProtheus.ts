@@ -2,12 +2,11 @@
  * Lado da TELA da leitura da planilha do Protheus (ver protheus.worker.ts).
  * O Worker só é criado na primeira planilha: quem não usa a projeção não paga nada.
  */
-import type { ExportacaoProtheus } from '../protheus/titulos';
-import type { PedidoProtheus, RespostaProtheus } from './protheus.worker';
+import type { PedidoProtheus, PlanilhaProtheus, RespostaProtheus } from './protheus.worker';
 
 let worker: Worker | null = null;
 let proximoId = 1;
-const pendentes = new Map<number, { resolver: (r: ExportacaoProtheus) => void; rejeitar: (e: Error) => void }>();
+const pendentes = new Map<number, { resolver: (r: PlanilhaProtheus) => void; rejeitar: (e: Error) => void }>();
 
 function obterWorker(): Worker {
   if (worker) return worker;
@@ -17,7 +16,7 @@ function obterWorker(): Worker {
     const p = pendentes.get(r.id);
     if (!p) return;
     pendentes.delete(r.id);
-    if (r.ok) p.resolver(r.exportacao);
+    if (r.ok) p.resolver(r.planilha);
     else p.rejeitar(new Error(r.erro));
   };
   worker.onerror = (ev) => {
@@ -27,7 +26,7 @@ function obterWorker(): Worker {
   return worker;
 }
 
-export async function lerPlanilhaProtheus(arquivo: File): Promise<ExportacaoProtheus> {
+export async function lerPlanilhaProtheus(arquivo: File): Promise<PlanilhaProtheus> {
   const bytes = await arquivo.arrayBuffer();
   const id = proximoId++;
   return new Promise((resolver, rejeitar) => {

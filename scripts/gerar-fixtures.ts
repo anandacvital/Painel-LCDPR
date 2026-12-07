@@ -14,7 +14,7 @@
 import { writeFileSync } from 'node:fs';
 import { gerarLcdpr, montarTexto } from '../tests/fixtures/gerador.ts';
 import { EXEMPLOS } from './exemplos.ts';
-import { gerarTitulos, montarXlsx } from '../tests/fixtures/gerador-protheus.ts';
+import { gerarTitulos, montarCadastroNaturezas, montarXlsx } from '../tests/fixtures/gerador-protheus.ts';
 
 const pasta = new URL('../tests/fixtures/', import.meta.url);
 
@@ -48,3 +48,7 @@ for (const ex of EXEMPLOS) {
 // (módulo Projeções). Só a estrutura das colunas é igual à real; o conteúdo é inventado.
 writeFileSync(new URL('exemplo-protheus-pagar.xlsx', pasta), montarXlsx('pagar', gerarTitulos('pagar', 707)));
 writeFileSync(new URL('exemplo-protheus-receber.xlsx', pasta), montarXlsx('receber', gerarTitulos('receber', 1617)));
+// Mesmos títulos no formato da exportação feita DIRETO no Protheus ("Listagem do Browse") + cadastro de naturezas.
+writeFileSync(new URL('exemplo-protheus-direto-pagar.xlsx', pasta), montarXlsx('pagar', gerarTitulos('pagar', 707), undefined, 'protheus'));
+writeFileSync(new URL('exemplo-protheus-direto-receber.xlsx', pasta), montarXlsx('receber', gerarTitulos('receber', 1617), undefined, 'protheus'));
+writeFileSync(new URL('exemplo-protheus-naturezas.xlsx', pasta), montarCadastroNaturezas());
