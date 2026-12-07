@@ -16,6 +16,7 @@ import { mesExtenso, type IrpfProjetado, type ParcelaTitulo } from '../domain/pr
 import { esc } from '../ui/html';
 import { cabecalho, imprimir, RODAPE, slug } from './impressao';
 import { AVISO_PROJECAO } from './projecao';
+import { quadroRealX20, type LinhaRealX20 } from './realX20';
 
 export interface DadosPlanejamentoProjecao {
   rotuloProdutor: string;
@@ -82,6 +83,20 @@ function resumo(d: DadosPlanejamentoProjecao): string {
         ${d.base.length > 1 ? `<tbody class="linha-total"><tr><td colspan="3">Total (cada CPF calculado separadamente, art. 13)</td><td class="num">${formatarReais(impostoBase)}</td><td class="num">${formatarReais(impostoSel)}</td><td class="num">${formatarReais(impostoBase - impostoSel)}</td><td class="num">${formatarReais(impostoBase - impostoPot)}</td></tr></tbody>` : ''}
       </table>
     </section>`;
+}
+
+/** Para cada CPF: sem antecipar e, quando mudam algo, com os selecionados e com todo o jan–fev. */
+function cenariosRealX20(d: DadosPlanejamentoProjecao): LinhaRealX20[] {
+  return d.base.flatMap((b) => {
+    const s = porCpf(d.comSelecionados, b.cpf);
+    const p = porCpf(d.potencialJanFev, b.cpf);
+    const temSel = d.selecionados.some((x) => x.cpf === b.cpf);
+    return [
+      { nome: b.nome, cenario: 'sem antecipar', irpf: b.irpf },
+      ...(temSel && s ? [{ nome: b.nome, cenario: 'com os títulos selecionados', irpf: s.irpf }] : []),
+      ...(p && b.despesasProximoAno > 0 ? [{ nome: b.nome, cenario: `com todas as despesas de jan–fev/${b.ano + 1}`, irpf: p.irpf }] : []),
+    ];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +260,7 @@ export function htmlPlanejamentoProjecao(d: DadosPlanejamentoProjecao): string {
     ${cab(d, 'Planejamento do IRPF da Atividade Rural (LCDPR + Protheus)')}
     <div class="rel-avisos"><strong>Simulação e estimativa.</strong> ${esc(AVISO_PROJECAO)} ${esc(AVISO_ESTIMATIVA)}</div>
     ${resumo(d)}
+    ${quadroRealX20(cenariosRealX20(d), 'Resultado real x 20% da receita bruta, por cenário')}
     <section class="rel-bloco">
       <h2>Plano de ação até 31/12/${d.ano}</h2>
       <ol class="rel-destaques">${acoes.map((a) => `<li>${esc(a)}</li>`).join('')}</ol>

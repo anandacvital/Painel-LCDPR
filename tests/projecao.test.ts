@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { analisarBytes } from '../src/parser/analisar';
+import { formatarReais } from '../src/domain/dinheiro';
 import { totalizar } from '../src/domain/agregacoes';
 import {
   classePadrao,
@@ -278,5 +279,21 @@ describe('relatório de planejamento do IRPF das Projeções', () => {
     expect(html).toContain('CTN, art. 116');
     const so = htmlSelecionados({ ...dados, selecionados: [] });
     expect(so).toContain('Nenhum título foi marcado');
+  });
+});
+
+describe('quadro resultado real x 20% lado a lado', () => {
+  it('mostra base e imposto dos dois cenários de cada produtor, com total e destaque do menor', async () => {
+    const { quadroRealX20 } = await import('../src/report/realX20');
+    const { calcularIrpf } = await import('../src/domain/irpf');
+    const a = calcularIrpf({ receitaBruta: 1_000_000_00, despesas: 900_000_00, ano: 2026 });
+    const b = calcularIrpf({ receitaBruta: 1_000_000_00, despesas: 100_000_00, ano: 2026 });
+    const html = quadroRealX20([{ nome: 'A', irpf: a }, { nome: 'B', irpf: b }]);
+    expect(html).toContain('Resultado real (art. 4º)');
+    expect(html).toContain('20% da receita bruta (art. 5º)');
+    expect(html).toContain(formatarReais(a.real.impostoEstimado));
+    expect(html).toContain(formatarReais(b.presumido.impostoEstimado));
+    expect(html.match(/rel-melhor/g)).toHaveLength(2);
+    expect(html).toContain('Total (cada CPF calculado separadamente, art. 13)');
   });
 });
