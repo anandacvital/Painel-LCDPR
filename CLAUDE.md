@@ -200,6 +200,11 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - Cards A receber / A pagar / Em atraso são clicáveis: abrem a lista dos títulos. No A pagar, despesa rural que vence depois
   de dezembro pode ser marcada para "antecipar" para dez do ano: simula o IRPF por CPF sem e com a antecipação (só simulação,
   nada é guardado; receita nunca é antecipada). IRPF projetado por CPF = realizado LCDPR + títulos do ano, mesmo prejuízo do Planejamento.
+- Relatório "Planejamento IRPF" das Projeções (`report/planejamentoProjecao.ts`, pedido da Ananda 07/12/2026): resumo por CPF
+  (sem antecipar / com os selecionados / potencial jan–fev), plano de ação até 31/12, por CPF (página nova) composição do
+  resultado, real x 20% com parcela a deduzir, cenários de antecipação; anexo com os títulos selecionados (também imprime
+  sozinho em "Imprimir selecionados"); cuidados com base legal + CTN art. 116. Só despesa que CONTA (`parcelaConta`) pode
+  ser marcada para antecipar.
 - Possível baixa pendente: atrasado com lançamento de mesmo valor no LCDPR do CPF até 45 dias do vencimento (só sinal).
 - Configuração guardada no IndexedDB (loja `protheus`, banco v4) só com "Manter" ligado; os títulos NUNCA são guardados.
 
@@ -275,3 +280,5 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   textos explicativos recolhidos ("Saiba mais", `recolherExplicacoes` em `ui/html.ts`, aplicado a todo o `main` por um
   MutationObserver; parágrafos `.ajuda` com 70+ caracteres, `.nota-ano-civil`, `.dicas-projecao`). Para não recolher um
   texto: `data-sem-recolher`. "Antes de decidir: cuidados e base legal" virou bloco fechado. Impressão não é afetada.
+- 07/12/2026: fase 18. Relatório de Planejamento do IRPF das Projeções e relatório dos títulos selecionados (anexo no mesmo
+  documento e também avulso). Provisão fora da soma não pode mais ser marcada para antecipar (não mudava o IRPF).

@@ -250,3 +250,33 @@ describe('filiais fora do livro caixa', () => {
     expect(d.parcelas.every((p) => p.filialFora)).toBe(true);
   });
 });
+
+describe('relatório de planejamento do IRPF das Projeções', () => {
+  it('traz resumo, memória com parcela a deduzir, cenários e o anexo dos títulos selecionados', async () => {
+    const { htmlPlanejamentoProjecao, htmlSelecionados } = await import('../src/report/planejamentoProjecao');
+    const arquivos = ['exemplo-lcdpr-2025.txt', 'exemplo-lcdpr-2026-previa-ate-outubro.txt'].map(lcdpr);
+    const cfg = config();
+    const jan = titulo({ titulo: '77', linha: 9, vencimento: '2027-01-20', saldo: 40_000_00, valorOriginal: 40_000_00, participante: 'FORNECEDOR TESTE' });
+    const titulos = [jan, titulo({ titulo: '78', linha: 10, vencimento: '2026-12-20', saldo: 10_000_00, valorOriginal: 10_000_00 })];
+    const base = distribuirTitulos(titulos, cfg, '2026-12-07');
+    const sel = distribuirTitulos(titulos, cfg, '2026-12-07', { antecipar: new Set([chaveTitulo(jan)]), mesAntecipacao: '2026-12' });
+    const irpf = (d: typeof base) => [irpfProjetado(arquivos, d.parcelas, cfg, 2026, CPF_A, 'PRODUTOR TESTE', 0)];
+    const dados = {
+      rotuloProdutor: 'PRODUTOR TESTE', ano: 2026, hoje: '2026-12-07', premissas: ['premissa'],
+      base: irpf(base), comSelecionados: irpf(sel), potencialJanFev: irpf(sel),
+      selecionados: sel.parcelas.filter((p) => p.antecipado), candidatos: [],
+      atrasadoReceber: 0, atrasadoPagar: 0, possiveisBaixas: 0, receitasSuspeitas: 0,
+      nomes: new Map([[CPF_A, 'PRODUTOR TESTE']]),
+    };
+    const html = htmlPlanejamentoProjecao(dados);
+    expect(html).toContain('Plano de ação até 31/12/2026');
+    expect(html).toContain('parcela a deduzir');
+    expect(html).toContain('Anexo: títulos selecionados para antecipar');
+    expect(html).toContain('FORNECEDOR TESTE');
+    expect(html).toContain('20/01/2027');
+    expect(html).toContain('Total antecipado (1)');
+    expect(html).toContain('CTN, art. 116');
+    const so = htmlSelecionados({ ...dados, selecionados: [] });
+    expect(so).toContain('Nenhum título foi marcado');
+  });
+});

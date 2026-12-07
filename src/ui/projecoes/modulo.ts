@@ -37,6 +37,7 @@ import type { ArquivoLcdpr, ResultadoAnalise } from '../../parser/modelo';
 import type { ExportacaoProtheus, LadoTitulo, TituloProtheus } from '../../protheus/titulos';
 import { gerarCsv } from '../../report/csv';
 import { AVISO_PROJECAO, blocoIrpfProjetado, desenharGraficoProjecao, imprimirProjecao, tabelaMensalProjecao } from '../../report/projecao';
+import { imprimirPlanejamentoProjecao, imprimirSelecionados, type DadosPlanejamentoProjecao } from '../../report/planejamentoProjecao';
 import { lerPlanilhaProtheus } from '../../workers/clienteProtheus';
 import { liberarGraficos } from '../graficos/echarts';
 import { baixarArquivo, esc, numeroBR } from '../html';
@@ -204,6 +205,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       <label class="interruptor"><input type="checkbox" data-chave="incluirProvisoes" ${cfg.incluirProvisoes ? 'checked' : ''} /><span>Incluir provisões (PR)</span></label>
       <label class="interruptor"><input type="checkbox" data-chave="incluirFiliaisFora" ${cfg.incluirFiliaisFora ? 'checked' : ''} /><span>Simular filiais fora do livro caixa</span></label>
       <button type="button" class="botao botao-imprimir" data-imprimir-projecao>${iconeImpressora}Imprimir projeção</button>
+      <button type="button" class="botao botao-imprimir" data-imprimir-planejamento>${iconeImpressora}Imprimir planejamento IRPF</button>
       <button type="button" class="botao-sec" data-csv-projecao>Baixar títulos (CSV)</button>
     </section>
     ${avisos.length ? `<section class="avisos-consolidacao" role="note">${iconeAlerta}<ul>${avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></section>` : ''}
@@ -265,7 +267,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   });
   raiz.querySelector<HTMLButtonElement>('[data-antecipar-jan-fev]')?.addEventListener('click', () => {
     for (const p of parcelasSel) {
-      if (p.classe === 'despesa' && p.titulo.vencimento >= `${ano + 1}-01` && p.titulo.vencimento < `${ano + 1}-03`) estado.antecipar.add(chaveTitulo(p.titulo));
+      if (p.classe === 'despesa' && parcelaConta(p, cfg) && p.titulo.vencimento >= `${ano + 1}-01` && p.titulo.vencimento < `${ano + 1}-03`) estado.antecipar.add(chaveTitulo(p.titulo));
     }
     redesenhar();
     raiz.querySelector('#lista-titulos')?.scrollIntoView({ block: 'start' });
@@ -343,6 +345,31 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   raiz.querySelector<HTMLButtonElement>('[data-csv-projecao]')?.addEventListener('click', () => {
     baixarArquivo(`projecao-titulos-${ano}.csv`, csvParcelas(parcelasSel, cfg, produtores));
   });
+  // Relatório de planejamento do IRPF: sem antecipar, com os selecionados e com todo o jan–fev antecipado.
+  const dadosPlanejamento = (): DadosPlanejamentoProjecao => {
+    const janFev = (p: ParcelaTitulo): boolean =>
+      p.classe === 'despesa' && p.titulo.lado === 'pagar' && parcelaConta(p, cfg) && p.titulo.vencimento >= `${ano + 1}-01` && p.titulo.vencimento < `${ano + 1}-03`;
+    const chavesJanFev = new Set(distBase.parcelas.filter((p) => sel.has(p.cpf) && janFev(p)).map((p) => chaveTitulo(p.titulo)));
+    const distPot = podeAntecipar && chavesJanFev.size ? distribuirTitulos(titulos, cfg, estado.hoje, { antecipar: chavesJanFev, mesAntecipacao }) : distBase;
+    return {
+      rotuloProdutor,
+      ano,
+      hoje: estado.hoje,
+      premissas: premissas(cfg),
+      base: irpfsBase,
+      comSelecionados: irpfs,
+      potencialJanFev: distPot === distBase ? irpfsBase : irpfDe(distPot),
+      selecionados: parcelasSel.filter((p) => p.antecipado && parcelaConta(p, cfg)),
+      candidatos: parcelasSel.filter((p) => !p.antecipado && janFev(p)),
+      atrasadoReceber: atrasRec,
+      atrasadoPagar: atrasPag,
+      possiveisBaixas: baixas.length,
+      receitasSuspeitas: parcelasSel.filter((p) => p.titulo.lado === 'receber' && p.alertaReceita && parcelaConta(p, cfg)).length,
+      nomes: produtores,
+    };
+  };
+  raiz.querySelector<HTMLButtonElement>('[data-imprimir-planejamento]')?.addEventListener('click', () => imprimirPlanejamentoProjecao(dadosPlanejamento()));
+  raiz.querySelector<HTMLButtonElement>('[data-imprimir-selecionados]')?.addEventListener('click', () => imprimirSelecionados(dadosPlanejamento()));
   raiz.querySelector<HTMLButtonElement>('[data-imprimir-projecao]')?.addEventListener('click', () => {
     imprimirProjecao({
       rotuloProdutor,
@@ -417,7 +444,9 @@ function blocoListaTitulos(
     .filter((p) => p.titulo.lado === lado && (!p.filialFora || cfg.incluirFiliaisFora) && (!p.provisao || cfg.incluirProvisoes || p.classe === 'despesa' || p.classe === 'receita'))
     .sort((a, b) => a.titulo.vencimento.localeCompare(b.titulo.vencimento) || b.valor - a.valor);
   const limite = 400;
-  const podeMarcar = (p: ParcelaTitulo): boolean => lado === 'pagar' && mesAntecipacao !== null && p.classe === 'despesa' && p.titulo.vencimento.slice(0, 7) > mesAntecipacao;
+  // Só despesa que conta no resultado (provisão fora da soma ou filial fora não mudam o IRPF).
+  const podeMarcar = (p: ParcelaTitulo): boolean =>
+    lado === 'pagar' && mesAntecipacao !== null && p.classe === 'despesa' && parcelaConta(p, cfg) && p.titulo.vencimento.slice(0, 7) > mesAntecipacao;
   const marcados = lista.filter((p) => p.antecipado);
   const totalMarcado = marcados.reduce((s, p) => s + p.valor, 0);
   const simulacao = lado === 'pagar' && mesAntecipacao ? `
@@ -426,7 +455,8 @@ function blocoListaTitulos(
       <p class="ajuda">Marque as despesas rurais que vencem depois de dezembro e que poderiam ser pagas até 31/12/${ano}. Pagas no ano, viram despesa de ${ano} (regime de caixa, Lei nº 8.023/1990, art. 4º) e reduzem o resultado. Só faz sentido com motivo econômico real (desconto, preço, necessidade da safra): antecipar só para pagar menos imposto pode ser desconsiderado (CTN, art. 116, parágrafo único). Empréstimos e aplicações não reduzem o resultado.</p>
       <p><strong>${numeroBR(new Set(marcados.map((p) => chaveTitulo(p.titulo))).size)} título(s) marcado(s): ${formatarReais(totalMarcado)}</strong>
         <button type="button" class="botao-sec" data-antecipar-jan-fev>Marcar despesas de jan–fev/${ano + 1}</button>
-        <button type="button" class="botao-sec" data-antecipar-limpar ${antecipar.size ? '' : 'disabled'}>Desmarcar tudo</button></p>
+        <button type="button" class="botao-sec" data-antecipar-limpar ${antecipar.size ? '' : 'disabled'}>Desmarcar tudo</button>
+        <button type="button" class="botao-sec" data-imprimir-selecionados ${marcados.length ? '' : 'disabled'}>Imprimir selecionados</button></p>
       <div class="tabela-rolagem">
         <table class="tabela tabela-compacta">
           <thead><tr><th>Produtor</th><th class="num">Resultado ${ano}</th><th class="num">Imposto estimado sem antecipar</th><th class="num">Com a antecipação</th><th class="num">Economia estimada</th><th>Melhor opção</th></tr></thead>

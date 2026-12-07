@@ -186,8 +186,12 @@ _Última atualização: 07/12/2026 (fase 16)_
 - 0709 entra na lista padrão de filiais fora do livro caixa; quem já tinha a configuração salva recebe a 0709 sem perder
   as escolhas anteriores. Fase 16 já está na `main` (PR #22).
 
+### Fase 18 — Relatório de Planejamento do IRPF nas Projeções (branch `fase-18-relatorio-planejamento-irpf`, 07/12/2026)
+- Botão "Imprimir planejamento IRPF" (resumo, plano de ação, por CPF, anexo dos selecionados, cuidados) e
+  "Imprimir selecionados" na simulação do card A pagar. 224 testes. Fase 17 já na `main` (PR #23).
+
 ## Em andamento
-- PR da fase 17 (aguardando confirmação da Ananda para o merge).
+- PR da fase 18 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).
