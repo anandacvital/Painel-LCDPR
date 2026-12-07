@@ -28,7 +28,7 @@ const dataBR = (iso: string): string => iso.split('-').reverse().join('/');
 const opcaoTexto = (r: PlanoProdutor['irpf']): string =>
   r.maisVantajosa === 'presumido' ? '20% da receita bruta' : r.maisVantajosa === 'empate' ? 'empate' : 'resultado real';
 
-function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao): string {
+function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao, novaPagina = false): string {
   const r = p.irpf;
   const pr = p.projecao;
   const projecao = p.previa && pr ? `
@@ -72,7 +72,7 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao): string {
     ${destaque ? '<p class="rel-nota">★ maior economia definitiva (a economia adiada volta como imposto no ano seguinte).</p>' : ''}` : '';
 
   return `
-    <section class="rel-bloco">
+    <section class="rel-bloco ${novaPagina ? 'rel-nova-pagina' : ''}">
       <h2>${esc(p.nome)} <small class="rel-nota">CPF ${esc(formatarCpfCnpj(p.cpf))} · LCDPR ${p.obrigatoriedade.obrigado ? 'obrigatório' : 'opcional'} (receita bruta ${formatarReais(p.obrigatoriedade.receitaBruta)})</small></h2>
       ${projecao}
       <h3>Resultado real x 20% da receita bruta</h3>
@@ -123,7 +123,8 @@ export function corpoPlanejamento(planos: readonly PlanoProdutor[], sim: DadosSi
         { nome: p.nome, cenario: 'com a simulação', irpf: p.simulacao.depois },
       ], 'Simulação: resultado real x 20% antes e depois') : '';
     })()}
-    ${planos.map((p) => secaoProdutor(p, sim)).join('')}
+    ${/* Vários produtores: o quadro geral vem primeiro e cada CPF começa em página nova. */ ''}
+    ${planos.map((p) => secaoProdutor(p, sim, planos.length > 1)).join('')}
     <section class="rel-bloco">
       <h2>Cuidados e base legal</h2>
       <table class="rel-tabela rel-compacta">

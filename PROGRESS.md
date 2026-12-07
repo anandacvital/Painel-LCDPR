@@ -194,8 +194,12 @@ _Última atualização: 07/12/2026 (fase 16)_
 - Quadro com os dois cenários de todos os produtores no início dos relatórios de Planejamento (Painel e Projeções). 225 testes.
   Fase 18 já na `main` (PR #24).
 
+### Fase 20 — Retrato/paisagem, letra maior e relatório mais curto (branch `fase-20-orientacao-relatorios`, 07/12/2026)
+- Escolha do papel no menu de impressão, na aba Planejamento e nas Projeções; letra maior; geral + um CPF por página no
+  Planejamento; caixa mês a mês fora do impresso das Projeções (na tela, bloco fechado). 225 testes. Fase 19 na `main` (PR #25).
+
 ## Em andamento
-- PR da fase 19 (aguardando confirmação da Ananda para o merge).
+- PR da fase 20 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

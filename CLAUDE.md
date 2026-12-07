@@ -285,3 +285,9 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - 07/12/2026: fase 19. Ananda pediu os dois cenários (resultado real e 20% da receita bruta) lado a lado: quadro
   `quadroRealX20` (`report/realX20.ts`) com base e imposto das duas opções por produtor, menor imposto em destaque, no
   relatório de Planejamento do Painel (também antes/depois da simulação) e no das Projeções (um por cenário de antecipação).
+- 07/12/2026: fase 20. Pedidos da Ananda: (1) papel RETRATO ou PAISAGEM em todos os relatórios (`seletorOrientacao` /
+  `definirOrientacao` em `report/impressao.ts`, só na memória da página; na paisagem a área de desenho tem 273 mm e a letra
+  é maior; Livro Caixa e razões continuam sempre em paisagem); (2) letra maior no retrato (base 10,5 pt, tabelas 9,5 pt;
+  quadro real x 20% fica em 7,5 pt no retrato, sem "R$" nas células, para caber nos 182 mm); (3) Planejamento do Painel com o
+  quadro geral dos produtores primeiro e cada CPF em página nova; (4) "Caixa mês a mês" (gráfico + tabela) saiu do relatório
+  impresso das Projeções e, na tela, virou um bloco fechado.
