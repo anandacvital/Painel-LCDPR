@@ -36,7 +36,7 @@ import {
 } from './armazenamento';
 import { novaConfigProjecao } from '../domain/projecao';
 import { importarPlanilhas, montarProjecoes, novoEstadoProjecoes, type EstadoProjecoes } from './projecoes/modulo';
-import { esc, numeroBR } from './html';
+import { esc, numeroBR, recolherExplicacoes } from './html';
 import { iconeArquivo, iconeBroto, iconeCadeado, iconeDrive, iconeFechar, iconeLixeira } from './icones';
 import { montarSaudeArquivo } from './saudeArquivo';
 import { imprimirValidador } from '../report/impressao';
@@ -145,6 +145,18 @@ export function iniciarApp(raiz: HTMLElement): void {
     </main>
     <footer class="rodape-versao">Versão ${__VERSAO__}. Se algo parecer antigo, recarregue a página (Ctrl+Shift+R).</footer>
   `;
+
+  // Textos explicativos longos ficam recolhidos ("Saiba mais"), em qualquer módulo e a cada redesenho.
+  const principal = raiz.querySelector<HTMLElement>('main')!;
+  let agendado = false;
+  new MutationObserver(() => {
+    if (agendado) return;
+    agendado = true;
+    queueMicrotask(() => {
+      agendado = false;
+      recolherExplicacoes(principal);
+    });
+  }).observe(principal, { childList: true, subtree: true });
 
   const status = raiz.querySelector<HTMLParagraphElement>('#status')!;
   const lista = raiz.querySelector<HTMLElement>('#lista-arquivos')!;

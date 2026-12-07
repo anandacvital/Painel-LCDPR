@@ -31,7 +31,7 @@
  * redução = R$ 8.429,73 − 0,095575 × rendimentos; acima, nenhuma.
  */
 import type { TotalMensal } from './agregacoes';
-import type { Centavos } from './dinheiro';
+import { formatarReais, type Centavos } from './dinheiro';
 import type { ArquivoLcdpr } from '../parser/modelo';
 
 export const PERCENTUAL_PRESUMIDO = 0.2;
@@ -85,11 +85,42 @@ function reducaoAnual(rendimentos: Centavos, ano: number): Centavos {
  * (base × alíquota − parcela a deduzir), menos a redução anual a partir de 2026.
  */
 export function impostoProgressivo(base: Centavos, ano: number): Centavos {
-  if (base <= 0) return 0;
+  return memoriaImposto(base, ano).imposto;
+}
+
+/**
+ * Memória de cálculo do imposto, para mostrar na tela de onde vem o número
+ * (pedido da Ananda: "base × 27,5%" na calculadora não bate sem a parcela a deduzir).
+ */
+export interface MemoriaImposto {
+  base: Centavos;
+  aliquota: number;
+  /** base × alíquota, antes da parcela a deduzir. */
+  bruto: Centavos;
+  deduzir: Centavos;
+  /** Redução anual da Lei nº 15.270/2025 (zero acima de R$ 88.200,00 ou antes de 2026). */
+  reducao: Centavos;
+  imposto: Centavos;
+}
+
+export function memoriaImposto(base: Centavos, ano: number): MemoriaImposto {
+  if (base <= 0) return { base: Math.max(0, base), aliquota: 0, bruto: 0, deduzir: 0, reducao: 0, imposto: 0 };
   const { faixas } = tabelaDoAno(ano);
   const faixa = faixas.find((f) => base <= f.ate) ?? faixas.at(-1)!;
-  const bruto = Math.max(0, Math.round(base * faixa.aliquota) - faixa.deduzir);
-  return Math.max(0, bruto - Math.min(bruto, reducaoAnual(base, ano)));
+  const bruto = Math.round(base * faixa.aliquota);
+  const aposParcela = Math.max(0, bruto - faixa.deduzir);
+  const reducao = Math.min(aposParcela, reducaoAnual(base, ano));
+  return { base, aliquota: faixa.aliquota, bruto, deduzir: Math.min(faixa.deduzir, bruto), reducao, imposto: aposParcela - reducao };
+}
+
+/** "R$ base × 27,5% = R$ X − parcela a deduzir R$ Y = R$ Z" (texto puro, sem HTML). */
+export function textoMemoriaImposto(m: MemoriaImposto): string {
+  if (m.base <= 0) return 'Sem base de cálculo: sem imposto.';
+  if (m.aliquota === 0) return `${formatarReais(m.base)} está na faixa isenta da tabela anual.`;
+  const pct = `${(m.aliquota * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+  return `${formatarReais(m.base)} × ${pct} = ${formatarReais(m.bruto)} − parcela a deduzir ${formatarReais(m.deduzir)}`
+    + (m.reducao > 0 ? ` − redução da Lei nº 15.270/2025 ${formatarReais(m.reducao)}` : '')
+    + ` = ${formatarReais(m.imposto)}`;
 }
 
 /** Ano usado quando a entrada não informa (o da tabela mais recente). */
@@ -110,6 +141,7 @@ export interface OpcaoReal {
   /** Prejuízo que sobra para os próximos anos (inclui o prejuízo do próprio ano, se houver). */
   prejuizoRemanescente: Centavos;
   impostoEstimado: Centavos;
+  memoria: MemoriaImposto;
 }
 
 export interface OpcaoPresumida {
@@ -117,6 +149,7 @@ export interface OpcaoPresumida {
   cabivel: boolean;
   base: Centavos;
   impostoEstimado: Centavos;
+  memoria: MemoriaImposto;
   /** Prejuízo de anos anteriores perdido pela opção (Lei 8.023, art. 16, parágrafo único). */
   prejuizoPerdido: Centavos;
 }
@@ -135,7 +168,7 @@ export interface ResultadoIrpf {
 
 export function calcularIrpf(e: EntradaIrpf): ResultadoIrpf {
   const prejuizoAnterior = Math.max(0, e.prejuizoAnterior ?? 0);
-  const imposto = (base: Centavos): Centavos => impostoProgressivo(base, e.ano ?? ANO_PADRAO);
+  const memoria = (base: Centavos): MemoriaImposto => memoriaImposto(base, e.ano ?? ANO_PADRAO);
   const resultado = e.receitaBruta - e.despesas;
 
   // ---- Opção 1: resultado real (Livro Caixa) com compensação de prejuízo ----
@@ -145,7 +178,8 @@ export function calcularIrpf(e: EntradaIrpf): ResultadoIrpf {
     base: baseReal,
     prejuizoCompensado: compensado,
     prejuizoRemanescente: prejuizoAnterior - compensado + (resultado < 0 ? -resultado : 0),
-    impostoEstimado: imposto(baseReal),
+    impostoEstimado: memoria(baseReal).imposto,
+    memoria: memoria(baseReal),
   };
 
   // ---- Opção 2: 20% da receita bruta (art. 5º) ----
@@ -154,7 +188,8 @@ export function calcularIrpf(e: EntradaIrpf): ResultadoIrpf {
   const presumido: OpcaoPresumida = {
     cabivel,
     base: basePresumida,
-    impostoEstimado: imposto(basePresumida),
+    impostoEstimado: memoria(basePresumida).imposto,
+    memoria: memoria(basePresumida),
     prejuizoPerdido: cabivel ? prejuizoAnterior : 0,
   };
 

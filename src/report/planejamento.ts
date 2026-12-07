@@ -82,6 +82,7 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao): string {
           <tr><td>Despesas</td><td class="num">${formatarReais(r.despesas)}</td><td class="num">—</td></tr>
           <tr><td>Prejuízo compensado</td><td class="num">${formatarReais(r.real.prejuizoCompensado)}</td><td class="num">—</td></tr>
           <tr><td>Base de cálculo</td><td class="num">${formatarReais(r.real.base)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.base) : 'não cabe'}</td></tr>
+          <tr><td>(−) Parcela a deduzir da tabela</td><td class="num">${formatarReais(r.real.memoria.deduzir)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.memoria.deduzir) : '—'}</td></tr>
         </tbody>
         <tfoot><tr><th>Imposto estimado</th><th class="num">${formatarReais(r.real.impostoEstimado)}</th><th class="num">${r.presumido.cabivel ? formatarReais(r.presumido.impostoEstimado) : '—'}</th></tr></tfoot>
       </table>

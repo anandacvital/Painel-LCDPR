@@ -16,7 +16,7 @@
  */
 import { formatarReais, lerReais, reaisParaCampo, type Centavos } from '../../domain/dinheiro';
 import { formatarCpfCnpj } from '../../domain/documentos';
-import { AVISO_ESTIMATIVA, PERCENTUAL_PRESUMIDO } from '../../domain/irpf';
+import { AVISO_ESTIMATIVA, PERCENTUAL_PRESUMIDO, textoMemoriaImposto } from '../../domain/irpf';
 import { CUIDADOS, LIMITE_OBRIGATORIEDADE_LCDPR, melhorImposto, planejarProdutor, textoEquilibrio, type PlanoProdutor } from '../../domain/planejamento';
 import type { ArquivoLcdpr, ResultadoAnalise } from '../../parser/modelo';
 import { compararCenarios, melhorCenario, novoId, proximoNome, type Cenario, type LinhaComparacao } from '../../domain/cenarios';
@@ -137,6 +137,7 @@ function blocoOpcoes(p: PlanoProdutor): string {
         ${r.real.prejuizoCompensado ? linha('(−) Prejuízo compensado', r.real.prejuizoCompensado) : ''}
         ${linha('Base de cálculo', r.real.base, 'plano-subtotal')}
         ${linha('Imposto estimado', r.real.impostoEstimado, 'plano-imposto')}
+        <p class="memoria-imposto">${esc(textoMemoriaImposto(r.real.memoria))}</p>
       </div>
       <div class="plano-opcao ${melhorPres ? 'melhor' : ''}">
         <div class="plano-opcao-topo"><h4>20% da receita bruta</h4>${selo(melhorPres)}</div>
@@ -146,6 +147,7 @@ function blocoOpcoes(p: PlanoProdutor): string {
           ${linha(`× ${pctTexto(PERCENTUAL_PRESUMIDO)}`, r.presumido.base, 'plano-subtotal')}
           ${linha('Base de cálculo', r.presumido.base, 'plano-subtotal')}
           ${linha('Imposto estimado', r.presumido.impostoEstimado, 'plano-imposto')}
+          <p class="memoria-imposto">${esc(textoMemoriaImposto(r.presumido.memoria))}</p>
           ${r.presumido.prejuizoPerdido > 0 ? `<p class="plano-alerta">${iconeAlerta}Optar pelos 20% faz perder TODO o prejuízo acumulado (${formatarReais(r.presumido.prejuizoPerdido)}), inclusive o que sobraria para os próximos anos (art. 16, parágrafo único).</p>` : ''}
         ` : '<p class="plano-nao-cabe">Não cabe neste ano: a opção só existe para resultado positivo.</p>'}
       </div>
@@ -309,12 +311,12 @@ function blocoCenarios(p: PlanoProdutor, e: EstadoPlano): string {
 /** Bloco 5: checklist de cuidados. */
 function blocoCuidados(): string {
   return `
-    <section class="card">
-      <h3>Antes de decidir: cuidados e base legal</h3>
+    <details class="card plano-cuidados">
+      <summary><h3>Antes de decidir: cuidados e base legal</h3> <span class="ajuda">${CUIDADOS.length} pontos, clique para abrir</span></summary>
       <ul class="plano-checklist">
         ${CUIDADOS.map((c) => `<li><strong>${esc(c.titulo)}.</strong> ${esc(c.texto)} <small>${esc(c.base)}</small></li>`).join('')}
       </ul>
-    </section>`;
+    </details>`;
 }
 
 function cartaoProdutor(p: PlanoProdutor, analises: readonly ResultadoAnalise[], e: EstadoPlano, ficha?: FichaDirpf): string {

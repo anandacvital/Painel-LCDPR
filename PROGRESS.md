@@ -1,6 +1,6 @@
 # PROGRESS.md — andamento do Painel LCDPR
 
-_Última atualização: 28/11/2026 (revisão geral)_
+_Última atualização: 07/12/2026 (fase 16)_
 
 ## Feito
 ### Fase 0 — Fundação (PR #1, já na `main`)
@@ -172,8 +172,18 @@ _Última atualização: 28/11/2026 (revisão geral)_
 - Exemplos sintéticos: `tests/fixtures/exemplo-protheus-pagar.xlsx` e `exemplo-protheus-receber.xlsx`.
 - Corrigido de passagem: ícone gigante no quadro de avisos amarelo (também aparecia no Painel).
 
+### Fase 16 — Antecipar despesas e painel mais limpo (branch `fase-16-antecipar-despesas`, 07/12/2026)
+- Cards A receber / A pagar / Em atraso das Projeções viram botões: abrem a lista de títulos. No A pagar, marcar despesas
+  que vencem depois de dezembro (ou "Marcar despesas de jan–fev") simula o IRPF por CPF sem e com a antecipação.
+- Projeção começa no mês da data de referência; mês com LCDPR e títulos = "misto". Card "Realizado" mostra o último
+  lançamento (antes dizia "até dez/2026" numa prévia até novembro).
+- Textos explicativos recolhidos em "Saiba mais" em todo o painel; "Antes de decidir: cuidados e base legal" fechado.
+- Memória de cálculo do imposto visível (base × alíquota − parcela a deduzir = imposto) no Planejamento, nas Projeções
+  e no relatório do planejamento.
+- 222 testes.
+
 ## Em andamento
-- PR da fase 15 (Projeções com o Protheus).
+- PR da fase 16 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

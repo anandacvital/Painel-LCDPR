@@ -14,12 +14,16 @@
 import { formatarReais, type Centavos } from '../../domain/dinheiro';
 import { formatarCpfCnpj } from '../../domain/documentos';
 import { AVISO_ESTIMATIVA } from '../../domain/irpf';
+import { melhorImposto } from '../../domain/planejamento';
 import {
   classeNatureza,
   classePadrao,
   distribuirTitulos,
+  chaveTitulo,
   fimDoLcdpr,
   irpfProjetado,
+  ultimoLancamento,
+  type IrpfProjetado,
   mesExtenso,
   parcelaConta,
   possiveisBaixas,
@@ -52,6 +56,10 @@ export interface EstadoProjecoes {
   /** Data de referência "AAAA-MM-DD": vencido antes dela = atrasado. Padrão: hoje. */
   hoje: string;
   mensagem: string;
+  /** Lista de títulos aberta pelo clique num card (null = fechada). */
+  lista: 'pagar' | 'receber' | null;
+  /** Títulos a pagar marcados para simular o pagamento antecipado (chaveTitulo). Só nesta sessão. */
+  antecipar: Set<string>;
   /** Quadros recolhíveis abertos/fechados pela pessoa (ficam assim ao redesenhar). */
   blocos: Record<string, boolean>;
   /** Avisado quando a configuração muda (o app grava SÓ com "Manter" ligado). */
@@ -65,7 +73,7 @@ export function hojeLocal(agora = new Date()): string {
 }
 
 export function novoEstadoProjecoes(config: ConfigProjecao): EstadoProjecoes {
-  return { pagar: null, receber: null, config, produtor: TODOS, ano: null, anoManual: false, hoje: hojeLocal(), mensagem: '', blocos: {} };
+  return { pagar: null, receber: null, config, produtor: TODOS, ano: null, anoManual: false, hoje: hojeLocal(), mensagem: '', lista: null, antecipar: new Set(), blocos: {} };
 }
 
 const ROTULO_LADO: Record<LadoTitulo, string> = { pagar: 'Contas a pagar', receber: 'Contas a receber' };
@@ -153,17 +161,25 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   }
   const arquivosSel = cpfsSel.flatMap((c) => arquivosPorCpf.get(c) ?? []).filter((a) => a.anoBase === ano || a.anoBase === ano + 1);
   const fim = fimDoLcdpr(arquivosSel.filter((a) => a.anoBase === ano));
-  const dist = distribuirTitulos(titulos, cfg, estado.hoje, fim);
+  const ultimoLanc = ultimoLancamento(arquivosSel.filter((a) => a.anoBase === ano));
+  // Antecipação simulada: os títulos marcados vão para dezembro do ano planejado.
+  const mesAntecipacao = `${ano}-12`;
+  const podeAntecipar = mesAntecipacao >= estado.hoje.slice(0, 7);
+  const dist = distribuirTitulos(titulos, cfg, estado.hoje, podeAntecipar ? { antecipar: estado.antecipar, mesAntecipacao } : {});
+  const distBase = estado.antecipar.size && podeAntecipar ? distribuirTitulos(titulos, cfg, estado.hoje) : dist;
   const sel = new Set(cpfsSel);
   const parcelasSel = dist.parcelas.filter((p) => sel.has(p.cpf));
   const caixa = projetarCaixa(arquivosSel, { ...dist, parcelas: parcelasSel }, cfg, ano);
-  const irpfs = cpfsSel
-    .filter((c) => parcelasSel.some((p) => p.cpf === c) || (arquivosPorCpf.get(c) ?? []).some((a) => a.anoBase === ano))
-    .map((c) => irpfProjetado(arquivosPorCpf.get(c) ?? [], parcelasSel.filter((p) => p.cpf === c), cfg, ano, c, produtores.get(c) ?? c, prejuizoInicial[c] ?? 0));
+  const cpfsIrpf = cpfsSel.filter((c) => parcelasSel.some((p) => p.cpf === c) || (arquivosPorCpf.get(c) ?? []).some((a) => a.anoBase === ano));
+  const irpfDe = (d: typeof dist) =>
+    cpfsIrpf.map((c) => irpfProjetado(arquivosPorCpf.get(c) ?? [], d.parcelas.filter((p) => p.cpf === c), cfg, ano, c, produtores.get(c) ?? c, prejuizoInicial[c] ?? 0));
+  const irpfs = irpfDe(dist);
+  const irpfsBase = distBase === dist ? irpfs : irpfDe(distBase);
   const baixas = possiveisBaixas(parcelasSel, arquivosPorCpf);
   const avisos = [...caixa.avisos];
   const finsPorCpf = new Set(cpfsSel.map((c) => fimDoLcdpr((arquivosPorCpf.get(c) ?? []).filter((a) => a.anoBase === ano))).filter(Boolean));
-  if (finsPorCpf.size > 1) avisos.push('Os LCDPR dos produtores escolhidos terminam em meses diferentes: a projeção começa depois do mais recente e o produtor com arquivo mais curto fica sem dados no intervalo.');
+  if (finsPorCpf.size > 1) avisos.push('Os LCDPR dos produtores escolhidos terminam em meses diferentes: no produtor com arquivo mais curto, os meses entre o fim do arquivo e a data dos títulos ficam sem dados.');
+  if (estado.antecipar.size && podeAntecipar) avisos.push(`Simulação de antecipação ligada: ${estado.antecipar.size} título(s) a pagar movidos para ${mesExtenso(mesAntecipacao)}. Veja e desmarque na lista "A pagar".`);
   if (!listaProdutores.length) avisos.push('Carregue os LCDPR (área dos TXT, acima) para ligar as filiais aos produtores: sem isso nenhum título entra na projeção.');
 
   const contam = parcelasSel.filter((p) => parcelaConta(p, cfg));
@@ -192,12 +208,13 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
     </section>
     ${avisos.length ? `<section class="avisos-consolidacao" role="note">${iconeAlerta}<ul>${avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></section>` : ''}
     <div class="grade-kpi-painel">
-      ${cartaoKpi({ rotulo: 'Realizado (LCDPR)', valor: null, formatado: fim ? `até ${mesExtenso(fim)}` : 'sem LCDPR', texto: `Projeção a partir de ${mesExtenso(dist.inicioProjecao)}` })}
-      ${cartaoKpi({ rotulo: 'A receber (receita rural)', valor: somar(contam, (p) => p.classe === 'receita'), tom: 'agro', texto: `${numeroBR(contam.filter((p) => p.titulo.lado === 'receber').length)} parcelas em aberto, até ${ultimoMes ? mesExtenso(ultimoMes) : '—'}` })}
-      ${cartaoKpi({ rotulo: 'A pagar (despesa rural)', valor: somar(contam, (p) => p.classe === 'despesa'), tom: 'despesa', texto: `fora do resultado: ${formatarReais(somar(contam, (p) => p.classe === 'fora-saida'))}` })}
-      ${cartaoKpi({ rotulo: 'Em atraso', valor: atrasRec - atrasPag, tom: atrasRec >= atrasPag ? 'positivo' : 'negativo', texto: `a receber ${formatarReais(atrasRec)} · a pagar ${formatarReais(atrasPag)}${cfg.incluirAtrasados ? '' : ' (fora da soma)'}` })}
+      ${cartaoKpi({ rotulo: 'Realizado (LCDPR)', valor: null, formatado: ultimoLanc ? `até ${ultimoLanc.split('-').reverse().join('/')}` : 'sem LCDPR', texto: `último lançamento do arquivo${fim ? ` (arquivo até ${mesExtenso(fim)})` : ''}. Títulos em aberto a partir de ${mesExtenso(dist.inicioProjecao)}` })}
+      ${botaoCard('receber', estado.lista, cartaoKpi({ rotulo: 'A receber (receita rural)', valor: somar(contam, (p) => p.classe === 'receita'), tom: 'agro', texto: `${numeroBR(contam.filter((p) => p.titulo.lado === 'receber').length)} parcelas em aberto, até ${ultimoMes ? mesExtenso(ultimoMes) : '—'}. Clique para ver os títulos` }))}
+      ${botaoCard('pagar', estado.lista, cartaoKpi({ rotulo: 'A pagar (despesa rural)', valor: somar(contam, (p) => p.classe === 'despesa'), tom: 'despesa', texto: `fora do resultado: ${formatarReais(somar(contam, (p) => p.classe === 'fora-saida'))}. Clique para ver e simular antecipação` }))}
+      ${botaoCard('atraso', estado.lista, cartaoKpi({ rotulo: 'Em atraso', valor: atrasRec - atrasPag, tom: atrasRec >= atrasPag ? 'positivo' : 'negativo', texto: `a receber ${formatarReais(atrasRec)} · a pagar ${formatarReais(atrasPag)}${cfg.incluirAtrasados ? '' : ' (fora da soma)'}. Clique para ver` }))}
       ${cartaoKpi({ rotulo: `Caixa da atividade em dez/${ano}`, valor: ultimoAno?.saldoAtividade ?? null, tom: (ultimoAno?.saldoAtividade ?? 0) < 0 ? 'negativo' : 'positivo', texto: 'acumulado desde 1º de janeiro, a partir de zero' })}
     </div>
+    ${estado.lista ? blocoListaTitulos(estado.lista, parcelasSel, cfg, estado.antecipar, podeAntecipar ? mesAntecipacao : null, irpfsBase, irpfs, ano) : ''}
     <section class="card grafico-card">
       <h3>Caixa mês a mês: realizado e projetado</h3>
       <p class="ajuda">Barras cheias = LCDPR (realizado); barras claras = títulos do Protheus (projetado). Linhas: caixa acumulado da atividade rural e caixa total (com empréstimos e aplicações).</p>
@@ -219,6 +236,45 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   ligarImportacao(raiz, estado, listaProdutores, redesenhar);
 
   // ---- Eventos -----------------------------------------------------------------------
+  raiz.querySelectorAll<HTMLButtonElement>('[data-card-lista]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const alvo = b.dataset.cardLista as 'pagar' | 'receber' | 'atraso';
+      if (alvo === 'atraso') {
+        estado.blocos.atrasados = true;
+        redesenhar();
+        raiz.querySelector('[data-bloco="atrasados"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      estado.lista = estado.lista === alvo ? null : alvo;
+      redesenhar();
+      raiz.querySelector('#lista-titulos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  raiz.querySelector<HTMLButtonElement>('[data-fechar-lista]')?.addEventListener('click', () => {
+    estado.lista = null;
+    redesenhar();
+  });
+  raiz.querySelectorAll<HTMLInputElement>('[data-antecipar]').forEach((c) => {
+    c.addEventListener('change', () => {
+      const chave = c.dataset.antecipar!;
+      if (c.checked) estado.antecipar.add(chave);
+      else estado.antecipar.delete(chave);
+      redesenhar();
+      raiz.querySelector('#lista-titulos')?.scrollIntoView({ block: 'start' });
+    });
+  });
+  raiz.querySelector<HTMLButtonElement>('[data-antecipar-jan-fev]')?.addEventListener('click', () => {
+    for (const p of parcelasSel) {
+      if (p.classe === 'despesa' && p.titulo.vencimento >= `${ano + 1}-01` && p.titulo.vencimento < `${ano + 1}-03`) estado.antecipar.add(chaveTitulo(p.titulo));
+    }
+    redesenhar();
+    raiz.querySelector('#lista-titulos')?.scrollIntoView({ block: 'start' });
+  });
+  raiz.querySelector<HTMLButtonElement>('[data-antecipar-limpar]')?.addEventListener('click', () => {
+    estado.antecipar.clear();
+    redesenhar();
+    raiz.querySelector('#lista-titulos')?.scrollIntoView({ block: 'start' });
+  });
   // Quadros recolhíveis: respeita o que a pessoa abriu ou fechou (senão fechariam a cada mudança).
   raiz.querySelectorAll<HTMLDetailsElement>('details[data-bloco]').forEach((d) => {
     const salvo = estado.blocos[d.dataset.bloco!];
@@ -335,6 +391,92 @@ function ligarImportacao(raiz: HTMLElement, estado: EstadoProjecoes, produtores:
     area.classList.remove('arrastando');
     void receber(e.dataTransfer?.files ?? null);
   });
+}
+
+/** Envolve um card de KPI num botão que abre a lista de títulos daquele card. */
+function botaoCard(alvo: 'pagar' | 'receber' | 'atraso', aberta: EstadoProjecoes['lista'], card: string): string {
+  return `<button type="button" class="kpi-botao" data-card-lista="${alvo}" aria-pressed="${aberta === alvo}" title="Ver os títulos">${card}</button>`;
+}
+
+/**
+ * Lista dos títulos em aberto de um card. No "A pagar", cada despesa rural que vence depois de dezembro
+ * pode ser marcada para simular o pagamento antecipado (regime de caixa: paga até 31/12, é despesa do
+ * ano; Lei nº 8.023/1990, art. 4º), com o efeito no IRPF estimado de cada CPF.
+ */
+function blocoListaTitulos(
+  lado: 'pagar' | 'receber',
+  parcelas: readonly ParcelaTitulo[],
+  cfg: ConfigProjecao,
+  antecipar: ReadonlySet<string>,
+  mesAntecipacao: string | null,
+  irpfsBase: readonly IrpfProjetado[],
+  irpfs: readonly IrpfProjetado[],
+  ano: number,
+): string {
+  const lista = parcelas
+    .filter((p) => p.titulo.lado === lado && (!p.filialFora || cfg.incluirFiliaisFora) && (!p.provisao || cfg.incluirProvisoes || p.classe === 'despesa' || p.classe === 'receita'))
+    .sort((a, b) => a.titulo.vencimento.localeCompare(b.titulo.vencimento) || b.valor - a.valor);
+  const limite = 400;
+  const podeMarcar = (p: ParcelaTitulo): boolean => lado === 'pagar' && mesAntecipacao !== null && p.classe === 'despesa' && p.titulo.vencimento.slice(0, 7) > mesAntecipacao;
+  const marcados = lista.filter((p) => p.antecipado);
+  const totalMarcado = marcados.reduce((s, p) => s + p.valor, 0);
+  const simulacao = lado === 'pagar' && mesAntecipacao ? `
+    <div class="simulacao-antecipacao">
+      <h4>Simular antecipação para ${esc(mesExtenso(mesAntecipacao))}</h4>
+      <p class="ajuda">Marque as despesas rurais que vencem depois de dezembro e que poderiam ser pagas até 31/12/${ano}. Pagas no ano, viram despesa de ${ano} (regime de caixa, Lei nº 8.023/1990, art. 4º) e reduzem o resultado. Só faz sentido com motivo econômico real (desconto, preço, necessidade da safra): antecipar só para pagar menos imposto pode ser desconsiderado (CTN, art. 116, parágrafo único). Empréstimos e aplicações não reduzem o resultado.</p>
+      <p><strong>${numeroBR(new Set(marcados.map((p) => chaveTitulo(p.titulo))).size)} título(s) marcado(s): ${formatarReais(totalMarcado)}</strong>
+        <button type="button" class="botao-sec" data-antecipar-jan-fev>Marcar despesas de jan–fev/${ano + 1}</button>
+        <button type="button" class="botao-sec" data-antecipar-limpar ${antecipar.size ? '' : 'disabled'}>Desmarcar tudo</button></p>
+      <div class="tabela-rolagem">
+        <table class="tabela tabela-compacta">
+          <thead><tr><th>Produtor</th><th class="num">Resultado ${ano}</th><th class="num">Imposto estimado sem antecipar</th><th class="num">Com a antecipação</th><th class="num">Economia estimada</th><th>Melhor opção</th></tr></thead>
+          <tbody>
+            ${irpfs.map((p, i) => {
+              const base = irpfsBase[i] ?? p;
+              const antes = melhorImposto(base.irpf);
+              const depois = melhorImposto(p.irpf);
+              return `<tr><td>${esc(p.nome)}</td><td class="num">${formatarReais(p.irpf.resultado)}</td><td class="num">${formatarReais(antes)}</td><td class="num">${formatarReais(depois)}</td><td class="num ${antes - depois > 0 ? 'agro' : ''}">${formatarReais(antes - depois)}</td><td>${p.irpf.maisVantajosa === 'presumido' ? '20% da receita' : 'resultado real'}</td></tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${irpfs.some((p) => p.irpf.maisVantajosa === 'presumido') ? '<p class="ajuda">Quando os 20% da receita são a melhor opção, antecipar despesa não reduz o imposto até o resultado real ficar abaixo do ponto de equilíbrio (veja no quadro do IRPF abaixo).</p>' : ''}
+    </div>` : '';
+  return `
+    <section class="card" id="lista-titulos">
+      <div class="lista-titulos-topo">
+        <h2>${lado === 'pagar' ? 'Títulos a pagar em aberto' : 'Títulos a receber em aberto'}</h2>
+        <button type="button" class="botao-sec" data-fechar-lista>Fechar lista</button>
+      </div>
+      ${simulacao}
+      <div class="tabela-rolagem">
+        <table class="tabela tabela-compacta">
+          <thead><tr>${lado === 'pagar' && mesAntecipacao ? '<th>Antecipar</th>' : ''}<th>Vencimento</th><th>Filial</th><th>Título</th><th>${lado === 'pagar' ? 'Fornecedor' : 'Cliente'}</th><th>${lado === 'pagar' ? 'Natureza' : 'Histórico'}</th><th class="num">Valor (parte do CPF)</th><th>Situação</th></tr></thead>
+          <tbody>
+            ${lista.slice(0, limite).map((p) => {
+              const chave = chaveTitulo(p.titulo);
+              const situacao = [
+                p.provisao ? 'provisão' : '',
+                p.atrasado ? `atrasado ${p.diasAtraso} dias` : '',
+                p.classe === 'fora-saida' || p.classe === 'fora-entrada' ? 'fora do resultado' : '',
+                p.antecipado ? `antecipado para ${mesExtenso(p.mes)}` : '',
+              ].filter(Boolean).join(' · ');
+              return `<tr class="${p.antecipado ? 'linha-antecipada' : ''}">
+                ${lado === 'pagar' && mesAntecipacao ? `<td>${podeMarcar(p) ? `<input type="checkbox" data-antecipar="${esc(chave)}" ${antecipar.has(chave) ? 'checked' : ''} aria-label="Antecipar título ${esc(p.titulo.titulo)}" />` : ''}</td>` : ''}
+                <td>${esc(p.titulo.vencimento.split('-').reverse().join('/'))}</td>
+                <td>${esc(p.titulo.filial)}</td>
+                <td>${esc(p.titulo.titulo)}${p.titulo.parcela ? `/${esc(p.titulo.parcela)}` : ''}</td>
+                <td>${esc(p.titulo.participante)}</td>
+                <td>${esc(lado === 'pagar' ? p.titulo.natureza?.descricao ?? '' : p.titulo.historico)}</td>
+                <td class="num ${lado === 'pagar' ? 'negativo' : 'agro'}">${formatarReais(p.valor)}${p.percentual < 10000 ? ` <small>(${p.percentual / 100}%)</small>` : ''}</td>
+                <td>${esc(situacao)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${lista.length > limite ? `<p class="ajuda">Mostrando ${limite} de ${numeroBR(lista.length)} parcelas, por ordem de vencimento. A lista completa está no CSV.</p>` : ''}
+    </section>`;
 }
 
 /** Tabela prefixo de filial × produtor, com o percentual de cada um (condomínio). */
