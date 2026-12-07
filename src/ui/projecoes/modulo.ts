@@ -1,0 +1,517 @@
+/**
+ * MÓDULO "PROJEÇÕES": simulação de caixa e de IRPF juntando o LCDPR (realizado) com os
+ * títulos em aberto do Protheus (contas a pagar e a receber).
+ *
+ * É um painel À PARTE (pedido da Ananda, 07/12/2026): serve para simular o Livro Caixa e
+ * NUNCA altera o Validador, o Painel do Livro Caixa, os relatórios oficiais nem a DIRPF.
+ *
+ * Fluxo da tela:
+ * 1. a pessoa escolhe as planilhas do Protheus (.xlsx), lidas num Web Worker, só no navegador;
+ * 2. liga cada prefixo de filial aos produtores dos LCDPR carregados (com % no condomínio);
+ * 3. vê o caixa mês a mês, o IRPF projetado por CPF e os títulos em atraso.
+ * Os cálculos estão em domain/projecao.ts; os blocos que também vão para o PDF, em report/projecao.ts.
+ */
+import { formatarReais, type Centavos } from '../../domain/dinheiro';
+import { formatarCpfCnpj } from '../../domain/documentos';
+import { AVISO_ESTIMATIVA } from '../../domain/irpf';
+import {
+  classeNatureza,
+  classePadrao,
+  distribuirTitulos,
+  fimDoLcdpr,
+  irpfProjetado,
+  mesExtenso,
+  parcelaConta,
+  possiveisBaixas,
+  projetarCaixa,
+  sugerirVinculos,
+  type ClasseNatureza,
+  type ConfigProjecao,
+  type ParcelaTitulo,
+} from '../../domain/projecao';
+import type { ArquivoLcdpr, ResultadoAnalise } from '../../parser/modelo';
+import type { ExportacaoProtheus, LadoTitulo, TituloProtheus } from '../../protheus/titulos';
+import { gerarCsv } from '../../report/csv';
+import { AVISO_PROJECAO, blocoIrpfProjetado, desenharGraficoProjecao, imprimirProjecao, tabelaMensalProjecao } from '../../report/projecao';
+import { lerPlanilhaProtheus } from '../../workers/clienteProtheus';
+import { liberarGraficos } from '../graficos/echarts';
+import { baixarArquivo, esc, numeroBR } from '../html';
+import { iconeAlerta, iconeImpressora, iconeInfo } from '../icones';
+import { cartaoKpi } from '../painel/componentes';
+
+const TODOS = 'todos';
+
+export interface EstadoProjecoes {
+  pagar: ExportacaoProtheus | null;
+  receber: ExportacaoProtheus | null;
+  config: ConfigProjecao;
+  produtor: string;
+  ano: number | null;
+  /** A pessoa escolheu o ano? Se não, segue o ano mais recente carregado. */
+  anoManual: boolean;
+  /** Data de referência "AAAA-MM-DD": vencido antes dela = atrasado. Padrão: hoje. */
+  hoje: string;
+  mensagem: string;
+  /** Quadros recolhíveis abertos/fechados pela pessoa (ficam assim ao redesenhar). */
+  blocos: Record<string, boolean>;
+  /** Avisado quando a configuração muda (o app grava SÓ com "Manter" ligado). */
+  aoMudarConfig?: (c: ConfigProjecao) => void;
+}
+
+/** Data de hoje no fuso do computador ("AAAA-MM-DD"). */
+export function hojeLocal(agora = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${agora.getFullYear()}-${p(agora.getMonth() + 1)}-${p(agora.getDate())}`;
+}
+
+export function novoEstadoProjecoes(config: ConfigProjecao): EstadoProjecoes {
+  return { pagar: null, receber: null, config, produtor: TODOS, ano: null, anoManual: false, hoje: hojeLocal(), mensagem: '', blocos: {} };
+}
+
+const ROTULO_LADO: Record<LadoTitulo, string> = { pagar: 'Contas a pagar', receber: 'Contas a receber' };
+
+/** Recebe planilhas de fora do módulo (ex.: arrastadas na área dos TXT). */
+export async function importarPlanilhas(estado: EstadoProjecoes, arquivos: readonly File[], produtores: readonly { cpf: string; nome: string }[]): Promise<void> {
+  const msgs: string[] = [];
+  for (const arq of arquivos) {
+    try {
+      const exp = await lerPlanilhaProtheus(arq);
+      estado[exp.lado] = exp;
+      msgs.push(`${arq.name}: ${ROTULO_LADO[exp.lado].toLowerCase()}, ${numeroBR(exp.titulos.length)} títulos.${exp.avisos.length ? ` ${exp.avisos.slice(0, 3).join(' ')}` : ''}`);
+    } catch (e) {
+      msgs.push(`${arq.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  // Primeira vez: sugere o vínculo pelo nome da filial (a pessoa confere na tela).
+  if (Object.keys(estado.config.vinculos).length === 0 && produtores.length) {
+    const sugestao = sugerirVinculos(titulosDe(estado), produtores);
+    if (Object.keys(sugestao).length) {
+      estado.config.vinculos = sugestao;
+      msgs.push('Vínculo de filiais sugerido pelo nome: confira na tabela abaixo.');
+      estado.aoMudarConfig?.(estado.config);
+    }
+  }
+  estado.mensagem = msgs.join(' ');
+}
+
+const titulosDe = (e: EstadoProjecoes): TituloProtheus[] => [...(e.pagar?.titulos ?? []), ...(e.receber?.titulos ?? [])];
+
+/** Desenha o módulo inteiro. */
+export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoAnalise[], estado: EstadoProjecoes, prejuizoInicial: Readonly<Record<string, Centavos>>): void {
+  liberarGraficos(raiz);
+  const redesenhar = (): void => montarProjecoes(raiz, analises, estado, prejuizoInicial);
+  const mudouConfig = (): void => {
+    estado.aoMudarConfig?.(estado.config);
+    redesenhar();
+  };
+  const cfg = estado.config;
+
+  // Produtores dos LCDPR carregados (o CPF vem do 0000: nunca é digitado nem fica no código).
+  const produtores = new Map<string, string>();
+  for (const r of analises) {
+    const ab = r.arquivo.abertura;
+    if (ab?.cpf) produtores.set(ab.cpf, ab.nome || r.arquivo.nomeArquivo);
+  }
+  const listaProdutores = [...produtores.entries()].map(([cpf, nome]) => ({ cpf, nome })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  if (estado.produtor !== TODOS && !produtores.has(estado.produtor)) estado.produtor = TODOS;
+  const anos = [...new Set(analises.map((r) => r.arquivo.anoBase).filter((a): a is number => a !== null))].sort((a, b) => b - a);
+  if (estado.ano === null || !anos.includes(estado.ano) || !estado.anoManual) estado.ano = anos[0] ?? Number(estado.hoje.slice(0, 4));
+  const ano = estado.ano;
+
+  const titulos = titulosDe(estado);
+  const blocoImportar = `
+    <section class="card">
+      <h2>Projeções com o Protheus <span class="selo">simulação</span></h2>
+      <p class="ajuda">${esc(AVISO_PROJECAO)}</p>
+      <label class="area-arquivo area-protheus" data-area-protheus>
+        <strong>Arraste aqui as planilhas de contas a pagar e a receber do Protheus (.xlsx)</strong>
+        <p>ou clique para escolher. Exporte só os títulos em aberto (saldo maior que zero), sem data inicial.</p>
+        <input type="file" accept=".xlsx" multiple hidden data-entrada-protheus />
+      </label>
+      ${estado.mensagem ? `<p class="status" role="status">${esc(estado.mensagem)}</p>` : ''}
+      <ul class="lista-planilhas">
+        ${(['pagar', 'receber'] as const).map((lado) => {
+          const exp = estado[lado];
+          return `<li><strong>${ROTULO_LADO[lado]}:</strong> ${exp ? `${numeroBR(exp.titulos.length)} títulos${exp.filtros ? ` <small>(filtro da exportação: ${esc(exp.filtros.replace(/\n/g, '; '))})</small>` : ''} <button type="button" class="botao-link" data-tirar-planilha="${lado}">tirar</button>` : '<span class="ajuda">não carregada</span>'}</li>`;
+        }).join('')}
+      </ul>
+    </section>`;
+
+  if (titulos.length === 0) {
+    raiz.innerHTML = blocoImportar;
+    ligarImportacao(raiz, estado, listaProdutores, redesenhar);
+    return;
+  }
+
+  // ---- Cálculos -----------------------------------------------------------------------
+  const cpfsSel = estado.produtor === TODOS ? listaProdutores.map((p) => p.cpf) : [estado.produtor];
+  const arquivosPorCpf = new Map<string, ArquivoLcdpr[]>();
+  for (const r of analises) {
+    const cpf = r.arquivo.abertura?.cpf;
+    if (!cpf) continue;
+    arquivosPorCpf.set(cpf, [...(arquivosPorCpf.get(cpf) ?? []), r.arquivo]);
+  }
+  const arquivosSel = cpfsSel.flatMap((c) => arquivosPorCpf.get(c) ?? []).filter((a) => a.anoBase === ano || a.anoBase === ano + 1);
+  const fim = fimDoLcdpr(arquivosSel.filter((a) => a.anoBase === ano));
+  const dist = distribuirTitulos(titulos, cfg, estado.hoje, fim);
+  const sel = new Set(cpfsSel);
+  const parcelasSel = dist.parcelas.filter((p) => sel.has(p.cpf));
+  const caixa = projetarCaixa(arquivosSel, { ...dist, parcelas: parcelasSel }, cfg, ano);
+  const irpfs = cpfsSel
+    .filter((c) => parcelasSel.some((p) => p.cpf === c) || (arquivosPorCpf.get(c) ?? []).some((a) => a.anoBase === ano))
+    .map((c) => irpfProjetado(arquivosPorCpf.get(c) ?? [], parcelasSel.filter((p) => p.cpf === c), cfg, ano, c, produtores.get(c) ?? c, prejuizoInicial[c] ?? 0));
+  const baixas = possiveisBaixas(parcelasSel, arquivosPorCpf);
+  const avisos = [...caixa.avisos];
+  const finsPorCpf = new Set(cpfsSel.map((c) => fimDoLcdpr((arquivosPorCpf.get(c) ?? []).filter((a) => a.anoBase === ano))).filter(Boolean));
+  if (finsPorCpf.size > 1) avisos.push('Os LCDPR dos produtores escolhidos terminam em meses diferentes: a projeção começa depois do mais recente e o produtor com arquivo mais curto fica sem dados no intervalo.');
+  if (!listaProdutores.length) avisos.push('Carregue os LCDPR (área dos TXT, acima) para ligar as filiais aos produtores: sem isso nenhum título entra na projeção.');
+
+  const contam = parcelasSel.filter((p) => parcelaConta(p, cfg));
+  const somar = (lista: readonly ParcelaTitulo[], f: (p: ParcelaTitulo) => boolean): Centavos => lista.filter(f).reduce((s, p) => s + p.valor, 0);
+  const atrasRec = somar(parcelasSel, (p) => p.atrasado && p.titulo.lado === 'receber' && (!p.filialFora || cfg.incluirFiliaisFora));
+  const atrasPag = somar(parcelasSel, (p) => p.atrasado && p.titulo.lado === 'pagar' && (!p.filialFora || cfg.incluirFiliaisFora));
+  const ultimoMes = contam.map((p) => p.mes).sort().at(-1);
+  const ultimoAno = [...caixa.meses].reverse().find((m) => m.mes === `${ano}-12`);
+  const rotuloProdutor = estado.produtor === TODOS ? `Todos os produtores (${cpfsSel.length})` : `${produtores.get(estado.produtor) ?? ''} · ${formatarCpfCnpj(estado.produtor)}`;
+
+  raiz.innerHTML = `
+    ${blocoImportar}
+    ${blocoVinculos(titulos, listaProdutores, cfg, Object.keys(cfg.vinculos).length === 0)}
+    <section class="card barra-painel" aria-label="O que a projeção está mostrando">
+      <label>Produtor<select data-proj="produtor">
+        <option value="${TODOS}">Todos os produtores (${listaProdutores.length})</option>
+        ${listaProdutores.map((p) => `<option value="${esc(p.cpf)}" ${p.cpf === estado.produtor ? 'selected' : ''}>${esc(p.nome)} · ${esc(formatarCpfCnpj(p.cpf))}</option>`).join('')}
+      </select></label>
+      <label>Ano-calendário<select data-proj="ano">${(anos.length ? anos : [ano]).map((a) => `<option value="${a}" ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+      <label>Títulos em aberto em<input type="date" data-proj="hoje" value="${esc(estado.hoje)}" /></label>
+      <label class="interruptor"><input type="checkbox" data-chave="incluirAtrasados" ${cfg.incluirAtrasados ? 'checked' : ''} /><span>Incluir atrasados</span></label>
+      <label class="interruptor"><input type="checkbox" data-chave="incluirProvisoes" ${cfg.incluirProvisoes ? 'checked' : ''} /><span>Incluir provisões (PR)</span></label>
+      <label class="interruptor"><input type="checkbox" data-chave="incluirFiliaisFora" ${cfg.incluirFiliaisFora ? 'checked' : ''} /><span>Simular filiais fora do livro caixa</span></label>
+      <button type="button" class="botao botao-imprimir" data-imprimir-projecao>${iconeImpressora}Imprimir projeção</button>
+      <button type="button" class="botao-sec" data-csv-projecao>Baixar títulos (CSV)</button>
+    </section>
+    ${avisos.length ? `<section class="avisos-consolidacao" role="note">${iconeAlerta}<ul>${avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></section>` : ''}
+    <div class="grade-kpi-painel">
+      ${cartaoKpi({ rotulo: 'Realizado (LCDPR)', valor: null, formatado: fim ? `até ${mesExtenso(fim)}` : 'sem LCDPR', texto: `Projeção a partir de ${mesExtenso(dist.inicioProjecao)}` })}
+      ${cartaoKpi({ rotulo: 'A receber (receita rural)', valor: somar(contam, (p) => p.classe === 'receita'), tom: 'agro', texto: `${numeroBR(contam.filter((p) => p.titulo.lado === 'receber').length)} parcelas em aberto, até ${ultimoMes ? mesExtenso(ultimoMes) : '—'}` })}
+      ${cartaoKpi({ rotulo: 'A pagar (despesa rural)', valor: somar(contam, (p) => p.classe === 'despesa'), tom: 'despesa', texto: `fora do resultado: ${formatarReais(somar(contam, (p) => p.classe === 'fora-saida'))}` })}
+      ${cartaoKpi({ rotulo: 'Em atraso', valor: atrasRec - atrasPag, tom: atrasRec >= atrasPag ? 'positivo' : 'negativo', texto: `a receber ${formatarReais(atrasRec)} · a pagar ${formatarReais(atrasPag)}${cfg.incluirAtrasados ? '' : ' (fora da soma)'}` })}
+      ${cartaoKpi({ rotulo: `Caixa da atividade em dez/${ano}`, valor: ultimoAno?.saldoAtividade ?? null, tom: (ultimoAno?.saldoAtividade ?? 0) < 0 ? 'negativo' : 'positivo', texto: 'acumulado desde 1º de janeiro, a partir de zero' })}
+    </div>
+    <section class="card grafico-card">
+      <h3>Caixa mês a mês: realizado e projetado</h3>
+      <p class="ajuda">Barras cheias = LCDPR (realizado); barras claras = títulos do Protheus (projetado). Linhas: caixa acumulado da atividade rural e caixa total (com empréstimos e aplicações).</p>
+      <div class="grafico" id="g-projecao" data-grafico style="height:340px" role="img" aria-label="Caixa mês a mês"></div>
+    </section>
+    <details class="card" data-bloco="mensal" open><summary><strong>Tabela mês a mês</strong></summary>${tabelaMensalProjecao(caixa.meses)}</details>
+    <section class="card">
+      <h2>IRPF da atividade rural projetado para ${ano}</h2>
+      <p class="nota-ano-civil">${iconeInfo}${esc(AVISO_ESTIMATIVA)} O prejuízo de anos anteriores é o mesmo informado na aba Planejamento IRPF do Painel. IRPF é por CPF (Lei nº 8.023/1990, art. 13): no condomínio cada um tributa a sua parte.</p>
+      ${irpfs.length ? irpfs.map(blocoIrpfProjetado).join('') : '<p>Nenhum produtor com LCDPR ou títulos no ano.</p>'}
+    </section>
+    ${blocoAtrasados(parcelasSel, baixas, cfg)}
+    ${blocoReceitasSuspeitas(parcelasSel, cfg)}
+    ${blocoNaturezas(titulos, cfg)}
+    ${blocoForaDaProjecao(dist, produtores)}
+  `;
+
+  desenharGraficoProjecao(raiz.querySelector<HTMLElement>('#g-projecao')!, caixa.meses);
+  ligarImportacao(raiz, estado, listaProdutores, redesenhar);
+
+  // ---- Eventos -----------------------------------------------------------------------
+  // Quadros recolhíveis: respeita o que a pessoa abriu ou fechou (senão fechariam a cada mudança).
+  raiz.querySelectorAll<HTMLDetailsElement>('details[data-bloco]').forEach((d) => {
+    const salvo = estado.blocos[d.dataset.bloco!];
+    if (salvo !== undefined) d.open = salvo;
+    d.addEventListener('toggle', () => {
+      estado.blocos[d.dataset.bloco!] = d.open;
+    });
+  });
+  raiz.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-proj]').forEach((s) => {
+    s.addEventListener('change', () => {
+      if (s.dataset.proj === 'produtor') estado.produtor = s.value;
+      if (s.dataset.proj === 'ano') {
+        estado.ano = Number(s.value);
+        estado.anoManual = true;
+      }
+      if (s.dataset.proj === 'hoje' && /^\d{4}-\d{2}-\d{2}$/.test(s.value)) estado.hoje = s.value;
+      redesenhar();
+    });
+  });
+  raiz.querySelectorAll<HTMLInputElement>('[data-chave]').forEach((c) => {
+    c.addEventListener('change', () => {
+      const k = c.dataset.chave as 'incluirAtrasados' | 'incluirProvisoes' | 'incluirFiliaisFora';
+      cfg[k] = c.checked;
+      mudouConfig();
+    });
+  });
+  raiz.querySelectorAll<HTMLInputElement>('[data-vinculo]').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const [prefixo, cpf] = inp.dataset.vinculo!.split('|') as [string, string];
+      const pctCentesimos = Math.round(Math.min(100, Math.max(0, Number(inp.value.replace(',', '.')) || 0)) * 100);
+      const lista = (cfg.vinculos[prefixo] ?? []).filter((v) => v.cpf !== cpf);
+      if (pctCentesimos > 0) lista.push({ cpf, percentual: pctCentesimos });
+      lista.sort((a, b) => a.cpf.localeCompare(b.cpf));
+      if (lista.length) cfg.vinculos[prefixo] = lista;
+      else delete cfg.vinculos[prefixo];
+      mudouConfig();
+    });
+  });
+  raiz.querySelector<HTMLInputElement>('[data-filiais-fora]')?.addEventListener('change', (e) => {
+    cfg.filiaisFora = [...new Set((e.currentTarget as HTMLInputElement).value.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => /^\d{2,6}$/.test(x)))];
+    mudouConfig();
+  });
+  raiz.querySelectorAll<HTMLSelectElement>('[data-natureza]').forEach((s) => {
+    s.addEventListener('change', () => {
+      const chave = s.dataset.natureza!;
+      const escolha = s.value as ClasseNatureza;
+      if (escolha === classePadrao({ codigo: '', descricao: chave })) delete cfg.naturezas[chave];
+      else cfg.naturezas[chave] = escolha;
+      mudouConfig();
+    });
+  });
+  raiz.querySelectorAll<HTMLButtonElement>('[data-cliente-fora]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const cliente = b.dataset.clienteFora!;
+      cfg.clientesFora = cfg.clientesFora.includes(cliente) ? cfg.clientesFora.filter((c) => c !== cliente) : [...cfg.clientesFora, cliente];
+      mudouConfig();
+    });
+  });
+  raiz.querySelectorAll<HTMLButtonElement>('[data-tirar-planilha]').forEach((b) => {
+    b.addEventListener('click', () => {
+      estado[b.dataset.tirarPlanilha as LadoTitulo] = null;
+      estado.mensagem = '';
+      redesenhar();
+    });
+  });
+  raiz.querySelector<HTMLButtonElement>('[data-csv-projecao]')?.addEventListener('click', () => {
+    baixarArquivo(`projecao-titulos-${ano}.csv`, csvParcelas(parcelasSel, cfg, produtores));
+  });
+  raiz.querySelector<HTMLButtonElement>('[data-imprimir-projecao]')?.addEventListener('click', () => {
+    imprimirProjecao({
+      rotuloProdutor,
+      ano,
+      hoje: estado.hoje,
+      meses: caixa.meses,
+      irpf: irpfs,
+      avisos,
+      premissas: premissas(cfg),
+      resumoAtrasados: `A receber em atraso: ${formatarReais(atrasRec)}. A pagar em atraso: ${formatarReais(atrasPag)}. ${cfg.incluirAtrasados ? `Os atrasados entram na projeção em ${mesExtenso(dist.inicioProjecao)}.` : 'Os atrasados estão fora da soma.'} ${baixas.length ? `${baixas.length} título(s) atrasado(s) têm lançamento de mesmo valor no LCDPR perto do vencimento: conferir se já foram pagos ou recebidos sem baixa no Protheus.` : ''}`,
+    });
+  });
+}
+
+/** Premissas da simulação, para o relatório impresso. */
+function premissas(cfg: ConfigProjecao): string[] {
+  return [
+    `Provisões (tipo PR): ${cfg.incluirProvisoes ? 'incluídas na soma' : 'mostradas à parte, fora da soma'}.`,
+    `Títulos em atraso: ${cfg.incluirAtrasados ? 'incluídos no primeiro mês da projeção' : 'fora da soma'}.`,
+    `Filiais fora do livro caixa (${cfg.filiaisFora.join(', ') || 'nenhuma'}): ${cfg.incluirFiliaisFora ? 'incluídas nesta simulação' : 'fora da simulação'}.`,
+    'Empréstimos, financiamentos e aplicações: só no caixa total, fora do resultado e do IRPF. Adiantamentos (PA/RA) e créditos (NCC/NDF) não entram.',
+    'Contas a receber sem natureza no Protheus: todo recebimento é tratado como receita rural, salvo clientes marcados como fora.',
+  ];
+}
+
+function ligarImportacao(raiz: HTMLElement, estado: EstadoProjecoes, produtores: readonly { cpf: string; nome: string }[], redesenhar: () => void): void {
+  const area = raiz.querySelector<HTMLLabelElement>('[data-area-protheus]');
+  const entrada = raiz.querySelector<HTMLInputElement>('[data-entrada-protheus]');
+  if (!area || !entrada) return;
+  const receber = async (lista: FileList | null): Promise<void> => {
+    if (!lista?.length) return;
+    estado.mensagem = 'Lendo as planilhas...';
+    redesenhar();
+    await importarPlanilhas(estado, Array.from(lista), produtores);
+    redesenhar();
+  };
+  entrada.addEventListener('change', () => void receber(entrada.files));
+  area.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    area.classList.add('arrastando');
+  });
+  area.addEventListener('dragleave', () => area.classList.remove('arrastando'));
+  area.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    area.classList.remove('arrastando');
+    void receber(e.dataTransfer?.files ?? null);
+  });
+}
+
+/** Tabela prefixo de filial × produtor, com o percentual de cada um (condomínio). */
+function blocoVinculos(titulos: readonly TituloProtheus[], produtores: readonly { cpf: string; nome: string }[], cfg: ConfigProjecao, aberto: boolean): string {
+  const prefixos = new Map<string, { filiais: Set<string>; quantidade: number }>();
+  for (const t of titulos) {
+    const p = prefixos.get(t.prefixo) ?? { filiais: new Set<string>(), quantidade: 0 };
+    p.filiais.add(`${t.filial} - ${t.nomeFilial}`);
+    p.quantidade++;
+    prefixos.set(t.prefixo, p);
+  }
+  const vinculados = Object.keys(cfg.vinculos).length;
+  const linhas = [...prefixos.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([prefixo, info]) => {
+    const soma = (cfg.vinculos[prefixo] ?? []).reduce((s, v) => s + v.percentual, 0);
+    const filiais = [...info.filiais].sort();
+    return `
+      <tr>
+        <td><strong>${esc(prefixo)}</strong> <small>${numeroBR(info.quantidade)} títulos</small>
+          <details class="filiais-prefixo"><summary>${filiais.length} filial(is)</summary><ul>${filiais.map((f) => `<li>${esc(f)}${cfg.filiaisFora.includes(f.slice(0, 4)) ? ' <em>(fora do livro caixa)</em>' : ''}</li>`).join('')}</ul></details>
+        </td>
+        ${produtores.map((p) => {
+          const v = (cfg.vinculos[prefixo] ?? []).find((x) => x.cpf === p.cpf);
+          return `<td class="num"><input type="number" min="0" max="100" step="0.01" inputmode="decimal" aria-label="% de ${esc(p.nome)} no prefixo ${esc(prefixo)}" data-vinculo="${esc(prefixo)}|${esc(p.cpf)}" value="${v ? (v.percentual / 100).toString() : ''}" placeholder="0" /></td>`;
+        }).join('')}
+        <td class="${soma > 10000 ? 'negativo' : ''}">${soma === 0 ? 'ignorado (empresa)' : `${(soma / 100).toLocaleString('pt-BR')}%${soma !== 10000 ? ' <strong>(confira: não soma 100%)</strong>' : ''}`}</td>
+      </tr>`;
+  }).join('');
+  return `
+    <details class="card config-projecao" data-bloco="vinculos" ${aberto ? 'open' : ''}>
+      <summary><strong>Filiais do Protheus → produtores</strong> <span class="ajuda">${vinculados} prefixo(s) ligado(s). Configure uma vez; fica guardado neste navegador com "Manter" ligado.</span></summary>
+      <p class="ajuda">Informe o % de cada produtor nos prefixos dele (100 para um só dono; 50 e 50 no condomínio). Prefixo sem % = empresa, fica fora. Cada condômino escritura só a sua parte (Lei nº 8.023/1990, art. 13).</p>
+      ${produtores.length ? `
+        <div class="tabela-rolagem">
+          <table class="tabela tabela-compacta tabela-vinculos">
+            <thead><tr><th>Prefixo da filial</th>${produtores.map((p) => `<th class="num">${esc(p.nome)}<br/><small>${esc(formatarCpfCnpj(p.cpf))}</small></th>`).join('')}<th>Situação</th></tr></thead>
+            <tbody>${linhas}</tbody>
+          </table>
+        </div>` : '<p>Carregue os LCDPR dos produtores para fazer o vínculo.</p>'}
+      <label class="campo-valor">Filiais fora do livro caixa (separadas por vírgula)
+        <input type="text" data-filiais-fora value="${esc(cfg.filiaisFora.join(', '))}" />
+      </label>
+    </details>`;
+}
+
+function blocoAtrasados(parcelas: readonly ParcelaTitulo[], baixas: ReturnType<typeof possiveisBaixas>, cfg: ConfigProjecao): string {
+  const atrasadas = parcelas.filter((p) => p.atrasado && (!p.filialFora || cfg.incluirFiliaisFora)).sort((a, b) => b.diasAtraso - a.diasAtraso || b.valor - a.valor);
+  if (!atrasadas.length) return '';
+  const suspeitas = new Set(baixas.map((b) => b.parcela));
+  const limite = 150;
+  return `
+    <details class="card" data-bloco="atrasados">
+      <summary><strong>Títulos em atraso</strong> <span class="ajuda">${numeroBR(atrasadas.length)} parcela(s)${baixas.length ? ` · ${baixas.length} com possível baixa pendente` : ''}</span></summary>
+      ${baixas.length ? `<p class="plano-alerta">${iconeAlerta}${baixas.length} título(s) em atraso têm, no LCDPR do mesmo produtor, um lançamento de mesmo valor até 45 dias do vencimento. Pode ser pagamento ou recebimento sem baixa no Protheus: se for, ele conta em dobro na projeção.</p>` : ''}
+      <div class="tabela-rolagem">
+        <table class="tabela tabela-compacta">
+          <thead><tr><th>Lado</th><th>Filial</th><th>Título</th><th>Participante</th><th>Vencimento</th><th class="num">Dias</th><th class="num">Valor (parte do CPF)</th><th></th></tr></thead>
+          <tbody>
+            ${atrasadas.slice(0, limite).map((p) => `
+              <tr>
+                <td>${p.titulo.lado === 'receber' ? 'Receber' : 'Pagar'}${p.provisao ? ' (PR)' : ''}</td>
+                <td>${esc(p.titulo.filial)}</td>
+                <td>${esc(p.titulo.titulo)}${p.titulo.parcela ? `/${esc(p.titulo.parcela)}` : ''}</td>
+                <td>${esc(p.titulo.participante)}</td>
+                <td>${esc(p.titulo.vencimento.split('-').reverse().join('/'))}</td>
+                <td class="num">${numeroBR(p.diasAtraso)}</td>
+                <td class="num ${p.titulo.lado === 'receber' ? 'agro' : 'negativo'}">${formatarReais(p.valor)}${p.percentual < 10000 ? ` <small>(${p.percentual / 100}%)</small>` : ''}</td>
+                <td>${suspeitas.has(p) ? '<span class="selo">possível baixa</span>' : ''}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${atrasadas.length > limite ? `<p class="ajuda">Mostrando os ${limite} mais antigos. A lista completa está no CSV.</p>` : ''}
+    </details>`;
+}
+
+/** Recebimentos cujo histórico sugere receita não rural; botão para tirar o cliente da receita. */
+function blocoReceitasSuspeitas(parcelas: readonly ParcelaTitulo[], cfg: ConfigProjecao): string {
+  const porCliente = new Map<string, { valor: Centavos; regras: Set<string> }>();
+  for (const p of parcelas) {
+    if (p.titulo.lado !== 'receber' || !p.alertaReceita) continue;
+    const c = porCliente.get(p.titulo.participante) ?? { valor: 0, regras: new Set<string>() };
+    c.valor += p.valor;
+    c.regras.add(p.alertaReceita);
+    porCliente.set(p.titulo.participante, c);
+  }
+  const ROTULO: Record<string, string> = { 'RECEITA-ARRENDAMENTO': 'arrendamento/aluguel', 'RECEITA-TERRA-NUA': 'venda de terra', 'RECEITA-IMOBILIZADO': 'venda de imobilizado' };
+  if (!porCliente.size && !cfg.clientesFora.length) return '';
+  return `
+    <details class="card" data-bloco="receitas">
+      <summary><strong>Recebimentos que podem não ser receita rural</strong> <span class="ajuda">${porCliente.size} cliente(s) com aviso · ${cfg.clientesFora.length} fora da receita</span></summary>
+      <p class="ajuda">O contas a receber não traz natureza. O painel confere o histórico com as mesmas regras do Validador: arrendamento ou aluguel (IN SRF nº 83/2001, art. 4º, V), venda de terra nua (art. 9º, § 2º, ganho de capital) e venda de imobilizado (art. 5º, § 2º, III).</p>
+      <ul class="lista-clientes">
+        ${[...porCliente.entries()].map(([cliente, c]) => `
+          <li><span>${esc(cliente)} · ${[...c.regras].map((r) => ROTULO[r] ?? r).join(', ')} · ${formatarReais(c.valor)}</span>
+            <button type="button" class="botao-sec" data-cliente-fora="${esc(cliente)}">${cfg.clientesFora.includes(cliente) ? 'Voltar para a receita rural' : 'Tirar da receita rural'}</button></li>`).join('')}
+        ${cfg.clientesFora.filter((c) => !porCliente.has(c)).map((cliente) => `
+          <li><span>${esc(cliente)} · fora da receita rural</span>
+            <button type="button" class="botao-sec" data-cliente-fora="${esc(cliente)}">Voltar para a receita rural</button></li>`).join('')}
+      </ul>
+    </details>`;
+}
+
+/** De-para das naturezas do contas a pagar: despesa rural ou fora do resultado. */
+function blocoNaturezas(titulos: readonly TituloProtheus[], cfg: ConfigProjecao): string {
+  const porNatureza = new Map<string, { quantidade: number; saldo: Centavos }>();
+  for (const t of titulos) {
+    if (t.lado !== 'pagar' || !t.natureza) continue;
+    const n = porNatureza.get(t.natureza.descricao) ?? { quantidade: 0, saldo: 0 };
+    n.quantidade++;
+    n.saldo += t.saldo;
+    porNatureza.set(t.natureza.descricao, n);
+  }
+  if (!porNatureza.size) return '';
+  const lista = [...porNatureza.entries()].sort((a, b) => b[1].saldo - a[1].saldo);
+  const foraCount = lista.filter(([d]) => classeNatureza(cfg, { codigo: '', descricao: d }) === 'fora').length;
+  return `
+    <details class="card" data-bloco="naturezas">
+      <summary><strong>Naturezas do contas a pagar</strong> <span class="ajuda">${lista.length} naturezas · ${foraCount} fora do resultado</span></summary>
+      <p class="ajuda">Despesa rural entra no resultado e no IRPF. "Fora do resultado" (empréstimos, financiamentos, aplicações) só mexe no caixa total. O painel sugere pelo nome; mude onde precisar. Investimentos na atividade (máquinas, benfeitorias) são despesa no pagamento (Lei nº 8.023/1990, art. 4º, § 2º).</p>
+      <div class="tabela-rolagem">
+        <table class="tabela tabela-compacta">
+          <thead><tr><th>Natureza (Protheus)</th><th class="num">Títulos</th><th class="num">Saldo em aberto (todas as filiais)</th><th>Tratamento</th></tr></thead>
+          <tbody>
+            ${lista.map(([d, n]) => {
+              const classe = classeNatureza(cfg, { codigo: '', descricao: d });
+              const ajustada = d in cfg.naturezas;
+              return `<tr><td>${esc(d)}</td><td class="num">${numeroBR(n.quantidade)}</td><td class="num">${formatarReais(n.saldo)}</td>
+                <td><select data-natureza="${esc(d)}" aria-label="Tratamento de ${esc(d)}">
+                  <option value="despesa" ${classe === 'despesa' ? 'selected' : ''}>Despesa rural</option>
+                  <option value="fora" ${classe === 'fora' ? 'selected' : ''}>Fora do resultado</option>
+                </select>${ajustada ? ' <small>(ajustado)</small>' : ''}</td></tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </details>`;
+}
+
+function blocoForaDaProjecao(dist: ReturnType<typeof distribuirTitulos>, produtores: ReadonlyMap<string, string>): string {
+  if (!dist.semVinculo.length && !dist.filiaisFora.length && !dist.compensacoes.length) return '';
+  const sinal = (v: Centavos): string => `${v >= 0 ? 'a receber' : 'a pagar'} ${formatarReais(Math.abs(v))}`;
+  return `
+    <details class="card" data-bloco="fora">
+      <summary><strong>O que ficou fora da projeção</strong></summary>
+      ${dist.filiaisFora.length ? `<h4>Filiais fora do livro caixa</h4><ul>${dist.filiaisFora.map((f) => `<li>${esc(f.filial)} - ${esc(f.nome)}: ${numeroBR(f.quantidade)} títulos, saldo líquido ${sinal(f.saldo)}</li>`).join('')}</ul>` : ''}
+      ${dist.semVinculo.length ? `<h4>Prefixos sem produtor (empresas)</h4><ul>${dist.semVinculo.map((s) => `<li>${esc(s.prefixo)} (ex.: ${esc(s.exemplo)}): ${numeroBR(s.quantidade)} títulos, saldo líquido ${sinal(s.saldo)}</li>`).join('')}</ul>` : ''}
+      ${dist.compensacoes.length ? `<h4>Adiantamentos e créditos (PA, RA, NCC, NDF)</h4><p>${numeroBR(dist.compensacoes.length)} título(s), ${formatarReais(dist.compensacoes.reduce((s, t) => s + t.saldo, 0))}: o dinheiro já saiu ou entrou, ou será compensado com outro título. Não são pagamento futuro.</p>` : ''}
+      ${produtores.size ? '' : '<p>Nenhum LCDPR carregado.</p>'}
+    </details>`;
+}
+
+/** CSV com uma linha por parcela (título × CPF), para conferência no Excel. */
+export function csvParcelas(parcelas: readonly ParcelaTitulo[], cfg: ConfigProjecao, produtores: ReadonlyMap<string, string>): string {
+  const CLASSE: Record<ParcelaTitulo['classe'], string> = { receita: 'Receita rural', despesa: 'Despesa rural', 'fora-entrada': 'Entrada fora do resultado', 'fora-saida': 'Saída fora do resultado' };
+  return gerarCsv(
+    ['Produtor', 'CPF', 'Lado', 'Filial', 'Título', 'Parcela', 'Tipo', 'Participante', 'Natureza', 'Histórico', 'Vencimento', 'Mês na projeção', 'Dias de atraso', 'Tratamento', 'Provisão', 'Filial fora do livro', 'Entra na soma', '% do CPF', 'Saldo do título', 'Valor do CPF'],
+    parcelas.map((p) => [
+      produtores.get(p.cpf) ?? '',
+      formatarCpfCnpj(p.cpf),
+      p.titulo.lado === 'receber' ? 'Receber' : 'Pagar',
+      p.titulo.filial,
+      p.titulo.titulo,
+      p.titulo.parcela,
+      p.titulo.tipo,
+      p.titulo.participante,
+      p.titulo.natureza?.descricao ?? '',
+      p.titulo.historico,
+      p.titulo.vencimento.split('-').reverse().join('/'),
+      p.mes,
+      p.diasAtraso,
+      CLASSE[p.classe],
+      p.provisao ? 'Sim' : 'Não',
+      p.filialFora ? 'Sim' : 'Não',
+      parcelaConta(p, cfg) ? 'Sim' : 'Não',
+      (p.percentual / 100).toLocaleString('pt-BR'),
+      (p.titulo.saldo / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
+      (p.valor / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
+    ]),
+  );
+}

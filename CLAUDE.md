@@ -54,6 +54,8 @@ desenvolvedora): explicar decisões em linguagem simples e comentar o código.
 | `src/workers/` | Web Worker do parser |
 | `src/config/` | `csp.ts` (política de rede do build) e `google.ts` (chaves opcionais do Google Drive) |
 | `src/drive/` | importar do Google Drive: login, seletor (Picker) e download no navegador |
+| `src/protheus/` | leitura da planilha .xlsx do Protheus (ZIP + XML) e interpretação dos títulos |
+| `src/ui/projecoes/` | módulo Projeções (simulação LCDPR + Protheus) |
 | `docs/` | guias para a usuária (`google-drive.md`: passo a passo do Google Cloud) |
 | `src/styles/` | `tokens.css` (paleta e fontes) e `base.css` |
 | `tests/` | testes; `tests/fixtures/` só sintéticos |
@@ -81,7 +83,7 @@ desenvolvedora): explicar decisões em linguagem simples e comentar o código.
 | `npm run sigilo` | confere que nenhum dado real está versionado |
 | `npm run verificar` | tudo acima + build (mesmo que o CI) |
 | `npm run build` | gera o site em `dist/` |
-| `npm run fixtures` | regera os TXT sintéticos de exemplo em `tests/fixtures/` |
+| `npm run fixtures` | regera os TXT e as planilhas Protheus sintéticos de exemplo em `tests/fixtures/` |
 
 ## 7. Leiaute LCDPR (confirmado no Manual em 26/11/2026)
 Fonte: Manual de Preenchimento do LCDPR, leiaute 1.3 (ADE COPES nº 1/2020; IN RFB nº 1.848/2018),
@@ -179,6 +181,22 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - Bibliotecas do Google só são carregadas ao passar o mouse/clicar no botão. Token só na memória; revogado em
   "Apagar dados deste computador". Documentos nativos do Google e não-TXT são recusados antes do download.
 
+## 8.5 Projeções com o Protheus (`src/protheus/`, `src/domain/projecao.ts`, `src/ui/projecoes/`, `src/report/projecao.ts`)
+- Terceiro módulo, À PARTE ("Projeções", simulação): nunca altera Validador, Painel, relatórios oficiais nem DIRPF.
+- Entrada: exportação .xlsx de contas a pagar e a receber do Protheus (aba "Export", só títulos em aberto, saldo > 0).
+  Lida no navegador por leitor próprio de ZIP/XML (`DecompressionStream`), sem biblioteca, num Web Worker.
+  Colunas pelo nome; lado pelo cabeçalho NomeFornecedor/NomeCliente; rodapé "Total" confere a soma.
+- Filial → CPF por PREFIXO (2 dígitos) com % (condomínio), configurado na tela; CPF vem do 0000 do LCDPR, nunca do código.
+  Filiais fora do livro caixa (padrão 0701, 1501, 1601, 1701) num bloco à parte, somam só com a chave ligada.
+- Tipo PR = provisão (linha à parte, chave). PA/RA/NCC/NDF e tipos com "-" nunca entram. Atrasado (vencimento < data de
+  referência) entra no primeiro mês da projeção (chave). Natureza (só no pagar) → despesa rural ou fora do resultado
+  (empréstimo, financiamento, aplicação: só no caixa). Receber sem natureza = receita rural, com `receitaNaoRural` no
+  histórico e opção de tirar o cliente.
+- Projeção começa no mês seguinte ao fim do LCDPR (ou no mês da data de referência, o que for depois); meses entre os dois
+  = "sem dados" com aviso. IRPF projetado por CPF = realizado LCDPR + títulos do ano, mesmo prejuízo do Planejamento.
+- Possível baixa pendente: atrasado com lançamento de mesmo valor no LCDPR do CPF até 45 dias do vencimento (só sinal).
+- Configuração guardada no IndexedDB (loja `protheus`, banco v4) só com "Manter" ligado; os títulos NUNCA são guardados.
+
 ## 9. Decisões registradas
 - 25/11/2026: valores em centavos inteiros; CSP sem conexão de rede no build;
   verificação de sigilo no CI; ECharts adiado para a Fase 3.
@@ -239,3 +257,7 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   somava os produtores). Ano com um produtor em prévia e outro completo: a visão não é prévia (aviso por produtor).
   Impressão: nada pode passar dos 182 mm úteis do A4 (senão o Chrome reduz a página e os gráficos invadem o vizinho);
   no relatório completo `.duas-colunas` vira uma coluna e os 5 KPIs usam `minmax(0, 1fr)`.
+- 07/12/2026: Ananda pediu cruzar o contas a pagar/receber do Protheus com o LCDPR (fase 15). Respostas dela: vencidos a
+  receber estão de fato em atraso; provisões separadas; receber não tem natureza; empréstimos fora; filiais 16 e 17 =
+  condomínio 50/50; prévia do LCDPR vai até novembro; filiais 0701/1501/1601/1701 fora do livro caixa; tudo num painel à
+  parte para simulação. Primeiro teste com o produtor do prefixo 07.

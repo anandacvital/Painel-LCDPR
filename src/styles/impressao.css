@@ -495,3 +495,35 @@
 .painel-impresso .duas-colunas {
   grid-template-columns: 1fr;
 }
+
+/* ---- Projeção (LCDPR + Protheus): tabelas largas cabem nos 182 mm úteis do A4 ---- */
+.relatorio .tabela-rolagem {
+  overflow: visible;
+}
+.relatorio .tabela-projecao,
+.relatorio .irpf-projetado .tabela {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 6.8pt;
+}
+.relatorio .tabela-projecao th,
+.relatorio .irpf-projetado .tabela th {
+  white-space: normal;
+  font-size: 6pt;
+}
+.relatorio .tabela-projecao td,
+.relatorio .tabela-projecao td.num,
+.relatorio .irpf-projetado .tabela td {
+  padding: 2px 3px;
+  white-space: normal;
+  word-break: break-word;
+}
+.relatorio .tabela-projecao tr.mes-projetado td {
+  background: var(--gp-fundo);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.relatorio .irpf-projetado {
+  break-inside: avoid;
+  box-shadow: none;
+}

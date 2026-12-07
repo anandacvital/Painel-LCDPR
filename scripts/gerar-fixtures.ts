@@ -14,6 +14,7 @@
 import { writeFileSync } from 'node:fs';
 import { gerarLcdpr, montarTexto } from '../tests/fixtures/gerador.ts';
 import { EXEMPLOS } from './exemplos.ts';
+import { gerarTitulos, montarXlsx } from '../tests/fixtures/gerador-protheus.ts';
 
 const pasta = new URL('../tests/fixtures/', import.meta.url);
 
@@ -42,3 +43,8 @@ console.log('Fixtures sintéticas geradas em tests/fixtures/.');
 for (const ex of EXEMPLOS) {
   writeFileSync(new URL(ex.arquivo, pasta), ex.gerar(), 'latin1');
 }
+
+// Planilhas SINTÉTICAS no formato da exportação de contas a pagar/receber do Protheus
+// (módulo Projeções). Só a estrutura das colunas é igual à real; o conteúdo é inventado.
+writeFileSync(new URL('exemplo-protheus-pagar.xlsx', pasta), montarXlsx('pagar', gerarTitulos('pagar', 707)));
+writeFileSync(new URL('exemplo-protheus-receber.xlsx', pasta), montarXlsx('receber', gerarTitulos('receber', 1617)));

@@ -15,6 +15,7 @@
  */
 import type { Cenario } from '../domain/cenarios';
 import type { Natureza } from '../domain/naturezas';
+import type { ConfigProjecao } from '../domain/projecao';
 import type { ResultadoAnalise } from '../parser/modelo';
 
 const BANCO = 'painel-lcdpr';
@@ -23,7 +24,12 @@ const LOJA = 'analises';
 const LOJA_CENARIOS = 'cenarios';
 /** Reclassificações de natureza de despesa feitas pela pessoa (versão 3 do banco). */
 const LOJA_AJUSTES = 'ajustes';
-const VERSAO = 3;
+/**
+ * Configuração das Projeções com o Protheus (versão 4 do banco): vínculo filial → CPF,
+ * percentuais de condomínio, classificação das naturezas e chaves. NUNCA os títulos.
+ */
+const LOJA_PROTHEUS = 'protheus';
+const VERSAO = 4;
 const CHAVE_PREFERENCIA = 'painel-lcdpr:manter-dados';
 
 function abrir(): Promise<IDBDatabase> {
@@ -35,6 +41,7 @@ function abrir(): Promise<IDBDatabase> {
       if (!nomes.contains(LOJA)) req.result.createObjectStore(LOJA);
       if (!nomes.contains(LOJA_CENARIOS)) req.result.createObjectStore(LOJA_CENARIOS);
       if (!nomes.contains(LOJA_AJUSTES)) req.result.createObjectStore(LOJA_AJUSTES);
+      if (!nomes.contains(LOJA_PROTHEUS)) req.result.createObjectStore(LOJA_PROTHEUS);
     };
     req.onsuccess = () => resolver(req.result);
     req.onerror = () => rejeitar(req.error ?? new Error('IndexedDB indisponível'));
@@ -126,6 +133,23 @@ export async function carregarAjustes(): Promise<Record<string, Natureza>> {
     return ((await transacao('readonly', (l) => l.get('naturezas') as IDBRequest<Record<string, Natureza> | undefined>, LOJA_AJUSTES)) ?? {});
   } catch {
     return {};
+  }
+}
+
+/** Grava a configuração das Projeções (sem nenhum título do Protheus). */
+export async function salvarConfigProjecao(config: ConfigProjecao): Promise<void> {
+  try {
+    await transacao('readwrite', (l) => l.put(structuredClone(config), 'config'), LOJA_PROTHEUS);
+  } catch {
+    /* sem IndexedDB: segue só em memória */
+  }
+}
+
+export async function carregarConfigProjecao(): Promise<ConfigProjecao | null> {
+  try {
+    return (await transacao('readonly', (l) => l.get('config') as IDBRequest<ConfigProjecao | undefined>, LOJA_PROTHEUS)) ?? null;
+  } catch {
+    return null;
   }
 }
 

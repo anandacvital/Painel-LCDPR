@@ -11,7 +11,9 @@
  *
  * Dois módulos, escolhidos no cabeçalho, usam os mesmos arquivos:
  * - VALIDADOR (antes de transmitir): saúde do arquivo, erros e onde corrigir;
- * - PAINEL DO LIVRO CAIXA (arquivos já transmitidos): visão gráfica para decisão.
+ * - PAINEL DO LIVRO CAIXA (arquivos já transmitidos): visão gráfica para decisão;
+ * - PROJEÇÕES (simulação): LCDPR + títulos em aberto do Protheus (.xlsx). Planilha .xlsx
+ *   arrastada na área dos TXT também vai para lá.
  */
 import { formatarCpfCnpj } from '../domain/documentos';
 import type { ResultadoAnalise, Semaforo } from '../parser/modelo';
@@ -29,14 +31,18 @@ import {
   carregarCenarios,
   salvarAjustes,
   salvarCenarios,
+  carregarConfigProjecao,
+  salvarConfigProjecao,
 } from './armazenamento';
+import { novaConfigProjecao } from '../domain/projecao';
+import { importarPlanilhas, montarProjecoes, novoEstadoProjecoes, type EstadoProjecoes } from './projecoes/modulo';
 import { esc, numeroBR } from './html';
 import { iconeArquivo, iconeBroto, iconeCadeado, iconeDrive, iconeFechar, iconeLixeira } from './icones';
 import { montarSaudeArquivo } from './saudeArquivo';
 import { imprimirValidador } from '../report/impressao';
 import { montarPainel, novoEstadoPainel, type EstadoPainel } from './painel/modulo';
 
-type Modulo = 'validador' | 'painel';
+type Modulo = 'validador' | 'painel' | 'projecoes';
 
 const ROTULO_SEMAFORO: Record<Semaforo, string> = {
   verde: 'Saudável',
@@ -50,6 +56,7 @@ interface Estado {
   manterDados: boolean;
   modulo: Modulo;
   painel: EstadoPainel;
+  projecoes: EstadoProjecoes;
 }
 
 /** Chaves do Google lidas no build (null = recurso desligado; o build já barrou configuração errada). */
@@ -73,6 +80,11 @@ export function iniciarApp(raiz: HTMLElement): void {
     manterDados: preferenciaManterDados(),
     modulo: 'validador',
     painel: novoEstadoPainel(),
+    projecoes: novoEstadoProjecoes(novaConfigProjecao()),
+  };
+  // Configuração das Projeções (vínculo filial → CPF, naturezas): mesma regra, só com "Manter".
+  estado.projecoes.aoMudarConfig = (config) => {
+    if (estado.manterDados) void salvarConfigProjecao(config);
   };
   // Cenários do simulador de IRPF: gravados no navegador só com "Manter" ligado.
   estado.painel.plano.cenariosGuardados = () => estado.manterDados;
@@ -90,6 +102,7 @@ export function iniciarApp(raiz: HTMLElement): void {
       <nav class="modulos" aria-label="Módulos">
         <button type="button" data-modulo="validador" aria-pressed="true">Validador<small>antes de transmitir</small></button>
         <button type="button" data-modulo="painel" aria-pressed="false">Painel do Livro Caixa<small>arquivos transmitidos</small></button>
+        <button type="button" data-modulo="projecoes" aria-pressed="false">Projeções<small>simulação com o Protheus</small></button>
       </nav>
       <span id="semaforo-topo" class="semaforo" hidden></span>
       <button type="button" class="botao-perigo" id="apagar-tudo">${iconeLixeira}Apagar dados deste computador</button>
@@ -111,7 +124,7 @@ export function iniciarApp(raiz: HTMLElement): void {
           ${iconeBroto}
           <strong>Arraste aqui um ou mais arquivos TXT do LCDPR</strong>
           <p>ou clique para escolher no computador</p>
-          <input id="entrada-arquivo" type="file" accept=".txt,text/plain" multiple hidden />
+          <input id="entrada-arquivo" type="file" accept=".txt,text/plain,.xlsx" multiple hidden />
         </label>
         ${
           google
@@ -128,6 +141,7 @@ export function iniciarApp(raiz: HTMLElement): void {
         <section id="aba-saude" class="aba"></section>
       </div>
       <div id="modulo-painel" class="aba" hidden></div>
+      <div id="modulo-projecoes" class="aba" hidden></div>
     </main>
     <footer class="rodape-versao">Versão ${__VERSAO__}. Se algo parecer antigo, recarregue a página (Ctrl+Shift+R).</footer>
   `;
@@ -141,13 +155,28 @@ export function iniciarApp(raiz: HTMLElement): void {
   const manter = raiz.querySelector<HTMLInputElement>('#manter-dados')!;
   const moduloValidador = raiz.querySelector<HTMLElement>('#modulo-validador')!;
   const moduloPainel = raiz.querySelector<HTMLElement>('#modulo-painel')!;
+  const moduloProjecoes = raiz.querySelector<HTMLElement>('#modulo-projecoes')!;
+  const produtoresCarregados = (): { cpf: string; nome: string }[] => {
+    const m = new Map<string, string>();
+    for (const r of estado.analises.values()) if (r.arquivo.abertura?.cpf) m.set(r.arquivo.abertura.cpf, r.arquivo.abertura.nome);
+    return [...m.entries()].map(([cpf, nome]) => ({ cpf, nome }));
+  };
 
   // ---- Desenho -------------------------------------------------------------------
   const desenhar = (): void => {
     const noPainel = estado.modulo === 'painel';
-    moduloValidador.hidden = noPainel;
+    const nasProjecoes = estado.modulo === 'projecoes';
+    moduloValidador.hidden = noPainel || nasProjecoes;
     moduloPainel.hidden = !noPainel;
+    moduloProjecoes.hidden = !nasProjecoes;
     raiz.querySelectorAll<HTMLButtonElement>('button[data-modulo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modulo === estado.modulo)));
+    if (nasProjecoes) {
+      semaforoTopo.hidden = true;
+      moduloPainel.innerHTML = '';
+      montarProjecoes(moduloProjecoes, [...estado.analises.values()], estado.projecoes, estado.painel.plano.prejuizoInicial);
+      return;
+    }
+    moduloProjecoes.innerHTML = '';
     if (noPainel) {
       semaforoTopo.hidden = true;
       montarPainel(moduloPainel, [...estado.analises.values()], estado.painel, () => irPara('validador'));
@@ -204,7 +233,24 @@ export function iniciarApp(raiz: HTMLElement): void {
   // ---- Arquivos ------------------------------------------------------------------
   const processar = async (lista: FileList | readonly File[] | null, origem = ''): Promise<string[]> => {
     if (!lista || lista.length === 0) return [];
-    const arquivos = Array.from(lista);
+    // Planilhas do Protheus vão para o módulo Projeções (não são LCDPR).
+    const todos = Array.from(lista);
+    const planilhas = todos.filter((f) => /\.xlsx$/i.test(f.name));
+    const arquivos = todos.filter((f) => !/\.xlsx$/i.test(f.name));
+    // Os TXT vêm primeiro (abaixo); as planilhas no fim, para já encontrarem os produtores.
+    const lerPlanilhas = async (): Promise<string[]> => {
+      if (!planilhas.length) return [];
+      status.textContent = 'Lendo as planilhas do Protheus...';
+      await importarPlanilhas(estado.projecoes, planilhas, produtoresCarregados());
+      entrada.value = '';
+      irPara('projecoes');
+      return [estado.projecoes.mensagem];
+    };
+    if (!arquivos.length) {
+      const msg = await lerPlanilhas();
+      status.textContent = msg.join(' ');
+      return msg;
+    }
     const falhas: string[] = [];
     const substituidos: string[] = [];
     const naoLcdpr: string[] = [];
@@ -234,6 +280,7 @@ export function iniciarApp(raiz: HTMLElement): void {
       ...(naoLcdpr.length ? [`${naoLcdpr.join(', ')} não ${naoLcdpr.length === 1 ? 'parece' : 'parecem'} ser LCDPR (sem o registro 0000): confira se é o arquivo certo.`] : []),
       ...substituidos.map((t) => `${t}.`),
     ];
+    avisos.push(...(await lerPlanilhas()));
     status.textContent = avisos.join(' ');
     entrada.value = '';
     return avisos;
@@ -301,6 +348,7 @@ export function iniciarApp(raiz: HTMLElement): void {
       for (const [chave, r] of estado.analises) await salvarAnalise(chave, r);
       await salvarCenarios(estado.painel.plano.cenarios);
       await salvarAjustes(estado.painel.ajustes);
+      await salvarConfigProjecao(estado.projecoes.config);
       status.textContent = 'As análises serão mantidas neste navegador até você apagá-las.';
     } else {
       await apagarTudo();
@@ -314,6 +362,7 @@ export function iniciarApp(raiz: HTMLElement): void {
     estado.analises.clear();
     estado.painel.plano.cenarios = [];
     estado.painel.ajustes = {};
+    estado.projecoes = { ...novoEstadoProjecoes(novaConfigProjecao()), aoMudarConfig: estado.projecoes.aoMudarConfig! };
     estado.selecionada = null;
     estado.manterDados = false;
     manter.checked = false;
@@ -325,6 +374,10 @@ export function iniciarApp(raiz: HTMLElement): void {
   if (estado.manterDados) {
     void carregarCenarios().then((cenarios) => {
       if (cenarios.length) estado.painel.plano.cenarios = cenarios;
+    });
+    void carregarConfigProjecao().then((config) => {
+      // Mescla com o padrão: campos novos em versões futuras ganham o valor padrão.
+      if (config) estado.projecoes.config = { ...novaConfigProjecao(), ...config };
     });
     void carregarAjustes().then((ajustes) => {
       estado.painel.ajustes = { ...ajustes, ...estado.painel.ajustes };
