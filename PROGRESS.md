@@ -198,8 +198,11 @@ _Última atualização: 07/12/2026 (fase 16)_
 - Escolha do papel no menu de impressão, na aba Planejamento e nas Projeções; letra maior; geral + um CPF por página no
   Planejamento; caixa mês a mês fora do impresso das Projeções (na tela, bloco fechado). 225 testes. Fase 19 na `main` (PR #25).
 
+### Fase 22 — Relatório de Planejamento limpo (branch `fase-22-relatorio-limpo`, 07/12/2026)
+- Sem textos explicativos: indicadores em tabela; cuidados e base legal opcionais e em página própria. 225 testes.
+
 ## Em andamento
-- PR da fase 20 (aguardando confirmação da Ananda para o merge).
+- PRs das fases 21 e 22 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

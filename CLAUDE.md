@@ -291,3 +291,9 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   quadro real x 20% fica em 7,5 pt no retrato, sem "R$" nas células, para caber nos 182 mm); (3) Planejamento do Painel com o
   quadro geral dos produtores primeiro e cada CPF em página nova; (4) "Caixa mês a mês" (gráfico + tabela) saiu do relatório
   impresso das Projeções e, na tela, virou um bloco fechado.
+- 07/12/2026: fase 22. Ananda: relatório de Planejamento "amontoado" (cuidados na mesma folha do último CPF) e quer clareza,
+  sem escritas adicionais. Relatórios de Planejamento (Painel e Projeções) ficam LIMPOS: só cabeçalho, quadros, tabela de
+  indicadores (`linhaEquilibrio`, prejuízo, provisões) e plano de ação. Memória do imposto vira linhas da tabela (alíquota,
+  parcela a deduzir, redução da Lei 15.270) em vez de frase. Aviso de estimativa vira campo do cabeçalho. "Cuidados e base
+  legal" (com premissas e avisos completos) só se marcar "Incluir cuidados e base legal" (`definirCuidados`, junto do seletor
+  de papel; desligado por padrão, só na memória da página) e SEMPRE em página própria.

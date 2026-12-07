@@ -3,6 +3,7 @@
  * - Produtor 1: 2024 e 2025 completos e prévia de 2026 até outubro.
  * - Produtor 2 (condômino): 2024 com prejuízo, 2025 com lucro.
  */
+import { definirCuidados } from '../src/report/impressao';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { analisarBytes } from '../src/parser/analisar';
@@ -87,8 +88,18 @@ describe('relatório de planejamento', () => {
     expect(html).toContain('PRODUTOR EXEMPLO FICTICIO');
     expect(html).toContain('CONDOMINO EXEMPLO FICTICIO');
     expect(html).toContain('Melhor opção');
-    expect(html).toContain('art. 16, parágrafo único');
     expect(html).toContain('Simulação');
     expect(html).toContain('nenhum dado foi enviado');
+    // Relatório limpo (pedido da Ananda, 07/12/2026): cuidados só se pedidos, em página própria.
+    expect(html).not.toContain('Cuidados e base legal');
+    expect(html).not.toContain('rel-avisos');
+    definirCuidados(true);
+    try {
+      const comCuidados = htmlPlanejamento(v, planos, { cpfSimulacao: '', anteciparDespesas: 0, postergarReceitas: 0, usarProjecao: true });
+      expect(comCuidados).toMatch(/rel-nova-pagina">\s*<h2>Cuidados e base legal/);
+      expect(comCuidados).toContain('art. 16, parágrafo único');
+    } finally {
+      definirCuidados(false);
+    }
   });
 });

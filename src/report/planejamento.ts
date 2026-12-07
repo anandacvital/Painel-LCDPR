@@ -7,12 +7,12 @@
 import { formatarReais } from '../domain/dinheiro';
 import { formatarCpfCnpj } from '../domain/documentos';
 import { AVISO_ESTIMATIVA } from '../domain/irpf';
-import { CUIDADOS, melhorImposto, textoEquilibrio, type PlanoProdutor } from '../domain/planejamento';
+import { CUIDADOS, melhorImposto, type PlanoProdutor } from '../domain/planejamento';
 import { compararCenarios, melhorCenario, type Cenario } from '../domain/cenarios';
 import { esc } from '../ui/html';
 import type { Visao } from '../ui/painel/contexto';
-import { cabecalho, imprimir, RODAPE, slug } from './impressao';
-import { quadroRealX20 } from './realX20';
+import { cabecalho, cuidadosNoRelatorio, imprimir, RODAPE, slug } from './impressao';
+import { linhaEquilibrio, linhasMemoria, quadroRealX20 } from './realX20';
 
 /** Só os campos do estado da aba que o relatório usa. */
 export interface DadosSimulacao {
@@ -39,17 +39,21 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao, novaPagina = false
         <tr><td>Receita bruta</td><td class="num">${formatarReais(p.realizado.receitas)}</td><td class="num">${formatarReais(pr.receitaBruta - p.realizado.receitas)}</td><td class="num">${formatarReais(pr.receitaBruta)}</td></tr>
         <tr><td>Despesas</td><td class="num">${formatarReais(p.realizado.despesas)}</td><td class="num">${formatarReais(pr.despesas - p.realizado.despesas)}</td><td class="num">${formatarReais(pr.despesas)}</td></tr>
       </tbody>
-    </table>
-    <p class="rel-nota">${esc(pr.explicacao)} ${p.usaProjecao ? 'O cálculo abaixo usa o ano projetado.' : 'O cálculo abaixo usa só o realizado.'}</p>` : '';
+    </table>` : '';
 
   const s = p.simulacao;
   const temSim = sim.cpfSimulacao === p.cpf && (sim.anteciparDespesas > 0 || sim.postergarReceitas > 0);
   const simulacao = temSim ? `
     <h3>Simulação</h3>
-    <p>Antecipar ${formatarReais(sim.anteciparDespesas)} de despesas e postergar ${formatarReais(sim.postergarReceitas)} de receitas:
-      imposto estimado de ${formatarReais(melhorImposto(s.antes))} para ${formatarReais(melhorImposto(s.depois))}
-      (${s.variacaoImposto >= 0 ? 'economia' : 'aumento'} de ${formatarReais(Math.abs(s.variacaoImposto))}; melhor opção: ${esc(opcaoTexto(s.depois))}).</p>
-    <ul class="rel-destaques">${s.cuidados.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : '';
+    <table class="rel-tabela rel-compacta rel-sem-quebra">
+      <tbody>
+        <tr><td>Antecipar despesas</td><td class="num">${formatarReais(sim.anteciparDespesas)}</td></tr>
+        <tr><td>Postergar receitas</td><td class="num">${formatarReais(sim.postergarReceitas)}</td></tr>
+        <tr><td>Imposto estimado antes</td><td class="num">${formatarReais(melhorImposto(s.antes))}</td></tr>
+        <tr><td>Imposto estimado depois (${esc(opcaoTexto(s.depois))})</td><td class="num">${formatarReais(melhorImposto(s.depois))}</td></tr>
+        <tr class="linha-total"><td>${s.variacaoImposto >= 0 ? 'Economia' : 'Aumento'}</td><td class="num">${formatarReais(Math.abs(s.variacaoImposto))}</td></tr>
+      </tbody>
+    </table>` : '';
 
   const meus = (sim.cenarios ?? []).filter((c) => c.cpf === p.cpf && c.ano === p.ano);
   const linhas = meus.length ? compararCenarios(p.entrada, meus, p.caixaFimAno?.valor ?? null) : [];
@@ -69,8 +73,9 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao, novaPagina = false
         <tr><td>Saldo do Livro Caixa em 31/12${p.caixaFimAno?.projetado ? ' (projetado)' : ''}</td>${td((l) => (l.caixa31Dez === null ? '—' : formatarReais(l.caixa31Dez)))}</tr>
       </tbody>
     </table>
-    ${destaque ? '<p class="rel-nota">★ maior economia definitiva (a economia adiada volta como imposto no ano seguinte).</p>' : ''}` : '';
+    ${destaque ? '<p class="rel-nota">★ maior economia definitiva</p>' : ''}` : '';
 
+  const eq = linhaEquilibrio(r, p.equilibrio);
   return `
     <section class="rel-bloco ${novaPagina ? 'rel-nova-pagina' : ''}">
       <h2>${esc(p.nome)} <small class="rel-nota">CPF ${esc(formatarCpfCnpj(p.cpf))} · LCDPR ${p.obrigatoriedade.obrigado ? 'obrigatório' : 'opcional'} (receita bruta ${formatarReais(p.obrigatoriedade.receitaBruta)})</small></h2>
@@ -83,15 +88,22 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao, novaPagina = false
           <tr><td>Despesas</td><td class="num">${formatarReais(r.despesas)}</td><td class="num">—</td></tr>
           <tr><td>Prejuízo compensado</td><td class="num">${formatarReais(r.real.prejuizoCompensado)}</td><td class="num">—</td></tr>
           <tr><td>Base de cálculo</td><td class="num">${formatarReais(r.real.base)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.base) : 'não cabe'}</td></tr>
-          <tr><td>(−) Parcela a deduzir da tabela</td><td class="num">${formatarReais(r.real.memoria.deduzir)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.memoria.deduzir) : '—'}</td></tr>
+          ${linhasMemoria(r)}
         </tbody>
         <tfoot><tr><th>Imposto estimado</th><th class="num">${formatarReais(r.real.impostoEstimado)}</th><th class="num">${r.presumido.cabivel ? formatarReais(r.presumido.impostoEstimado) : '—'}</th></tr></tfoot>
       </table>
-      <p class="rel-conclusao"><strong>Melhor opção: ${esc(opcaoTexto(r))}.</strong> ${esc(r.insights.join(' '))}</p>
-      <p>${esc(textoEquilibrio(p))}</p>
-      <h3>Prejuízo a compensar</h3>
-      <p>Saldo no início de ${p.ano}: <strong class="num">${formatarReais(p.prejuizo.saldoNoInicio)}</strong>; compensado no ano (resultado real): <span class="num">${formatarReais(r.real.prejuizoCompensado)}</span>; saldo para os próximos anos: <span class="num">${formatarReais(r.real.prejuizoRemanescente)}</span>.
-      ${p.prejuizo.lacunas.length ? ` Anos não carregados no painel: ${p.prejuizo.lacunas.join(', ')}.` : ''}</p>
+      <h3>Indicadores</h3>
+      <table class="rel-tabela rel-compacta rel-sem-quebra">
+        <tbody>
+          <tr><td>Melhor opção</td><td class="num"><strong>${esc(opcaoTexto(r))}</strong></td></tr>
+          <tr><td>${esc(eq[0])}</td><td class="num">${esc(eq[1])}</td></tr>
+          <tr><td>Prejuízo a compensar no início de ${p.ano}</td><td class="num">${formatarReais(p.prejuizo.saldoNoInicio)}</td></tr>
+          <tr><td>Prejuízo compensado no ano (resultado real)</td><td class="num">${formatarReais(r.real.prejuizoCompensado)}</td></tr>
+          <tr><td>Prejuízo para os próximos anos</td><td class="num">${formatarReais(r.real.prejuizoRemanescente)}</td></tr>
+          ${r.presumido.cabivel && r.presumido.prejuizoPerdido > 0 ? `<tr><td>Prejuízo perdido se optar pelos 20%</td><td class="num">${formatarReais(r.presumido.prejuizoPerdido)}</td></tr>` : ''}
+          ${p.prejuizo.lacunas.length ? `<tr><td>Anos sem arquivo no painel</td><td class="num">${p.prejuizo.lacunas.join(', ')}</td></tr>` : ''}
+        </tbody>
+      </table>
       ${simulacao}
       ${cenarios}
       ${!p.tabela.exata ? `<p class="rel-nota">Tabela progressiva de ${p.ano} não cadastrada: usada a de ${p.tabela.anoTabela}.</p>` : ''}
@@ -105,6 +117,7 @@ export function htmlPlanejamento(v: Visao, planos: readonly PlanoProdutor[], sim
       ['Produtor', v.rotulo],
       ['Ano-calendário', previa ? `${v.ano} (prévia até ${dataBR(previa.fim)})` : String(v.ano)],
       ['Base do cálculo', previa ? (sim.usarProjecao ? 'projeção até dezembro' : 'realizado até a prévia') : 'ano realizado'],
+      ['Imposto', 'estimativa pela tabela progressiva anual, só a atividade rural'],
     ])}
     ${corpoPlanejamento(planos, sim)}
     ${RODAPE}`;
@@ -113,7 +126,6 @@ export function htmlPlanejamento(v: Visao, planos: readonly PlanoProdutor[], sim
 /** Conteúdo do planejamento sem cabeçalho e rodapé (também usado no Relatório Completo). */
 export function corpoPlanejamento(planos: readonly PlanoProdutor[], sim: DadosSimulacao): string {
   return `
-    <div class="rel-avisos"><strong>Estimativa.</strong> ${esc(AVISO_ESTIMATIVA)}</div>
     ${quadroRealX20(planos.map((p) => ({ nome: p.nome, irpf: p.irpf })))}
     ${(() => {
       // Simulação digitada na tela: os dois cenários (real e 20%) antes e depois.
@@ -125,8 +137,18 @@ export function corpoPlanejamento(planos: readonly PlanoProdutor[], sim: DadosSi
     })()}
     ${/* Vários produtores: o quadro geral vem primeiro e cada CPF começa em página nova. */ ''}
     ${planos.map((p) => secaoProdutor(p, sim, planos.length > 1)).join('')}
-    <section class="rel-bloco">
+    ${cuidadosNoRelatorio() ? secaoCuidados() : ''}`;
+}
+
+/**
+ * Cuidados e base legal: só se a pessoa marcar "Incluir cuidados e base legal" (pedido da Ananda,
+ * 07/12/2026: relatório limpo) e SEMPRE em página própria, para não amontoar com o último CPF.
+ */
+function secaoCuidados(): string {
+  return `
+    <section class="rel-bloco rel-nova-pagina">
       <h2>Cuidados e base legal</h2>
+      <p class="rel-nota">${esc(AVISO_ESTIMATIVA)}</p>
       <table class="rel-tabela rel-compacta">
         <thead><tr><th>Cuidado</th><th>Base legal</th></tr></thead>
         <tbody>${CUIDADOS.map((c) => `<tr><td><strong>${esc(c.titulo)}.</strong> ${esc(c.texto)}</td><td>${esc(c.base)}</td></tr>`).join('')}</tbody>

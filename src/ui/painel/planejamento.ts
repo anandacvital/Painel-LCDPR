@@ -356,7 +356,7 @@ export function abaPlanejamento(raiz: HTMLElement, analises: readonly ResultadoA
       <div class="cabecalho-aba plano-topo">
         <p class="ajuda">Compare as duas formas de apurar o IRPF da atividade rural, projete o ano e simule decisões antes de 31/12. ${planos.length > 1 ? `Cada produtor é calculado separadamente (art. 13). Imposto estimado somado: <strong class="num">${formatarReais(total)}</strong>.` : ''}</p>
         <div class="plano-botoes">
-          ${seletorOrientacao()}
+          ${seletorOrientacao({ cuidados: true })}
           <button type="button" class="botao-sec" data-imprimir-plano>${iconeImpressora}Imprimir planejamento</button>
           <button type="button" class="botao-sec" data-imprimir-dirpf="">${iconeImpressora}Imprimir ficha DIRPF</button>
         </div>

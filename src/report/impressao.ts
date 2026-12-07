@@ -330,15 +330,29 @@ export function definirOrientacao(o: Orientacao): void {
   orientacao = o;
 }
 
-/** Escolha "Retrato | Paisagem" para pôr perto dos botões de impressão. */
+/**
+ * "Cuidados e base legal" nos relatórios de Planejamento: DESLIGADO por padrão (pedido da Ananda,
+ * 07/12/2026: relatório limpo, só números, quadros e plano de ação). Ligado, sai em página própria.
+ * Como a orientação, vale só enquanto a página estiver aberta.
+ */
+let incluirCuidados = false;
+export const cuidadosNoRelatorio = (): boolean => incluirCuidados;
+export function definirCuidados(v: boolean): void {
+  incluirCuidados = v;
+}
+
+/** Escolha "Retrato | Paisagem" para pôr perto dos botões de impressão (e, opcional, a dos cuidados). */
 let seletores = 0;
-export function seletorOrientacao(): string {
+export function seletorOrientacao(opcoes: { cuidados?: boolean } = {}): string {
   // Nome único por seletor: rádios com o mesmo nome na página inteira viram UM grupo só,
   // e marcar o do menu desmarcaria o da aba.
   const nome = `orientacao-papel-${++seletores}`;
   const op = (valor: Orientacao, rotulo: string): string =>
     `<label><input type="radio" name="${nome}" value="${valor}" data-orientacao ${orientacao === valor ? 'checked' : ''}> ${rotulo}</label>`;
-  return `<fieldset class="seletor-orientacao"><legend>Papel</legend>${op('retrato', 'Retrato (em pé)')}${op('paisagem', 'Paisagem (deitado)')}</fieldset>`;
+  const cuidados = opcoes.cuidados
+    ? `<label class="opcao-cuidados"><input type="checkbox" data-incluir-cuidados ${incluirCuidados ? 'checked' : ''}> Incluir cuidados e base legal no Planejamento</label>`
+    : '';
+  return `<fieldset class="seletor-orientacao"><legend>Papel</legend>${op('retrato', 'Retrato (em pé)')}${op('paisagem', 'Paisagem (deitado)')}${cuidados}</fieldset>`;
 }
 
 /** Liga os seletores de orientação de um trecho da tela (todos mudam a mesma preferência). */
@@ -349,6 +363,12 @@ export function ligarSeletorOrientacao(raiz: ParentNode): void {
       definirOrientacao(r.value === 'paisagem' ? 'paisagem' : 'retrato');
       // Mantém os outros seletores da página iguais.
       document.querySelectorAll<HTMLInputElement>(`[data-orientacao][value="${r.value}"]`).forEach((x) => (x.checked = true));
+    });
+  });
+  raiz.querySelectorAll<HTMLInputElement>('[data-incluir-cuidados]').forEach((c) => {
+    c.addEventListener('change', () => {
+      definirCuidados(c.checked);
+      document.querySelectorAll<HTMLInputElement>('[data-incluir-cuidados]').forEach((x) => (x.checked = c.checked));
     });
   });
 }
