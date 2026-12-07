@@ -190,8 +190,12 @@ _Última atualização: 07/12/2026 (fase 16)_
 - Botão "Imprimir planejamento IRPF" (resumo, plano de ação, por CPF, anexo dos selecionados, cuidados) e
   "Imprimir selecionados" na simulação do card A pagar. 224 testes. Fase 17 já na `main` (PR #23).
 
+### Fase 19 — Resultado real x 20% lado a lado (branch `fase-19-real-x-20-lado-a-lado`, 07/12/2026)
+- Quadro com os dois cenários de todos os produtores no início dos relatórios de Planejamento (Painel e Projeções). 225 testes.
+  Fase 18 já na `main` (PR #24).
+
 ## Em andamento
-- PR da fase 18 (aguardando confirmação da Ananda para o merge).
+- PR da fase 19 (aguardando confirmação da Ananda para o merge).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

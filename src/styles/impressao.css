@@ -533,3 +533,21 @@
   break-inside: avoid;
   box-shadow: none;
 }
+
+/* Quadro "Resultado real x 20%": grupo de colunas centralizado e o menor imposto em destaque. */
+.rel-real-x-20 th.rel-grupo {
+  text-align: center;
+  border-bottom: 0.75pt solid var(--gp-borda);
+}
+.rel-real-x-20 td.rel-melhor {
+  font-weight: 700;
+  color: var(--gp-agro);
+  background: var(--gp-agro-fundo);
+}
+.rel-real-x-20 small {
+  color: var(--gp-texto-suave);
+}
+.rel-real-x-20 th:first-child,
+.rel-real-x-20 td:first-child {
+  width: 22%;
+}

@@ -282,3 +282,6 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   texto: `data-sem-recolher`. "Antes de decidir: cuidados e base legal" virou bloco fechado. Impressão não é afetada.
 - 07/12/2026: fase 18. Relatório de Planejamento do IRPF das Projeções e relatório dos títulos selecionados (anexo no mesmo
   documento e também avulso). Provisão fora da soma não pode mais ser marcada para antecipar (não mudava o IRPF).
+- 07/12/2026: fase 19. Ananda pediu os dois cenários (resultado real e 20% da receita bruta) lado a lado: quadro
+  `quadroRealX20` (`report/realX20.ts`) com base e imposto das duas opções por produtor, menor imposto em destaque, no
+  relatório de Planejamento do Painel (também antes/depois da simulação) e no das Projeções (um por cenário de antecipação).

@@ -12,6 +12,7 @@ import { compararCenarios, melhorCenario, type Cenario } from '../domain/cenario
 import { esc } from '../ui/html';
 import type { Visao } from '../ui/painel/contexto';
 import { cabecalho, imprimir, RODAPE, slug } from './impressao';
+import { quadroRealX20 } from './realX20';
 
 /** Só os campos do estado da aba que o relatório usa. */
 export interface DadosSimulacao {
@@ -113,6 +114,15 @@ export function htmlPlanejamento(v: Visao, planos: readonly PlanoProdutor[], sim
 export function corpoPlanejamento(planos: readonly PlanoProdutor[], sim: DadosSimulacao): string {
   return `
     <div class="rel-avisos"><strong>Estimativa.</strong> ${esc(AVISO_ESTIMATIVA)}</div>
+    ${quadroRealX20(planos.map((p) => ({ nome: p.nome, irpf: p.irpf })))}
+    ${(() => {
+      // Simulação digitada na tela: os dois cenários (real e 20%) antes e depois.
+      const p = planos.find((x) => x.cpf === sim.cpfSimulacao && (sim.anteciparDespesas > 0 || sim.postergarReceitas > 0));
+      return p ? quadroRealX20([
+        { nome: p.nome, cenario: 'sem a simulação', irpf: p.simulacao.antes },
+        { nome: p.nome, cenario: 'com a simulação', irpf: p.simulacao.depois },
+      ], 'Simulação: resultado real x 20% antes e depois') : '';
+    })()}
     ${planos.map((p) => secaoProdutor(p, sim)).join('')}
     <section class="rel-bloco">
       <h2>Cuidados e base legal</h2>
