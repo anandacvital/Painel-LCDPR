@@ -23,6 +23,7 @@ dados/
 *.xlsx
 *.xls
 !tests/fixtures/**/*.csv
+!tests/fixtures/**/*.xlsx
 
 # =====================================================================
 # Dependências e builds

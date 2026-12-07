@@ -91,6 +91,11 @@
   background: var(--gp-atencao-fundo);
   color: var(--gp-atencao);
 }
+.avisos-consolidacao > svg {
+  /* Sem tamanho, o ícone ocupava a largura toda do quadro (também no Painel). */
+  width: 20px;
+  height: 20px;
+}
 .avisos-consolidacao ul {
   margin: 0;
   padding-left: 1.1em;
@@ -1153,4 +1158,77 @@ details > summary h3 {
 }
 .ficha-dirpf-tela h3 {
   margin: 12px 0 6px;
+}
+
+/* =====================================================================
+   PROJEÇÕES (LCDPR + Protheus): simulação à parte (src/ui/projecoes/)
+   ===================================================================== */
+.area-protheus {
+  margin-top: 0.75rem;
+}
+.lista-planilhas {
+  margin: 0.75rem 0 0;
+  padding-left: 1.2rem;
+}
+.lista-planilhas small {
+  color: var(--gp-texto-suave);
+}
+.config-projecao > summary,
+.card > summary {
+  cursor: pointer;
+}
+.tabela-vinculos input[type='number'] {
+  width: 5.5rem;
+  text-align: right;
+  font-family: 'DM Mono', ui-monospace, monospace;
+}
+.filiais-prefixo summary {
+  font-size: 0.85rem;
+  color: var(--gp-azul-1);
+}
+.filiais-prefixo ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.85rem;
+}
+.tabela-projecao td.num,
+.tabela-projecao th.num {
+  white-space: nowrap;
+}
+.tabela-projecao tr.mes-projetado td {
+  font-style: italic;
+  background: var(--gp-fundo);
+}
+.tabela-projecao tr.mes-sem-dados td {
+  color: var(--gp-texto-suave);
+}
+.irpf-projetado h3 small {
+  font-weight: 400;
+  color: var(--gp-texto-suave);
+}
+.dicas-projecao {
+  margin: 0.75rem 0 0;
+  padding-left: 1.2rem;
+}
+.dicas-projecao li + li {
+  margin-top: 0.35rem;
+}
+.lista-clientes {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+.lista-clientes li {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--gp-borda);
+}
+.rel-premissas,
+.rel-avisos {
+  font-size: 9pt;
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1rem;
 }

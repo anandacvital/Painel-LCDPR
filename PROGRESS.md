@@ -162,8 +162,18 @@ _Última atualização: 28/11/2026 (revisão geral)_
   "não tem arquivo de 2026"); agora só o do corte. 206 testes.
 - Conhecido (cosmético): Livro Caixa de mês curto pode deixar só o rodapé na página 2.
 
+### Projeções com o Protheus (branch `fase-15-projecao-protheus`, 07/12/2026)
+- Novo módulo "Projeções" (à parte, simulação): importa as planilhas .xlsx de contas a pagar e a receber do Protheus,
+  liga prefixo de filial → produtor (com % de condomínio) e mostra caixa mês a mês (LCDPR realizado + títulos em
+  aberto), IRPF projetado por CPF (real x 20%, ponto de equilíbrio, despesas de jan–fev antecipáveis), atrasados com
+  possível baixa pendente, receitas que podem não ser rurais e o de-para das naturezas. Relatório impresso e CSV.
+- Leitor de .xlsx próprio (sem biblioteca), conferido com as planilhas reais da Ananda só na máquina de trabalho
+  (nada versionado): 1.176 + 17.491 títulos lidos em 0,6 s, somas batem com a linha "Total".
+- Exemplos sintéticos: `tests/fixtures/exemplo-protheus-pagar.xlsx` e `exemplo-protheus-receber.xlsx`.
+- Corrigido de passagem: ícone gigante no quadro de avisos amarelo (também aparecia no Painel).
+
 ## Em andamento
-- PR do checkup (fase 14).
+- PR da fase 15 (Projeções com o Protheus).
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).
