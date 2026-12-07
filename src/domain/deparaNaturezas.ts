@@ -69,14 +69,17 @@ const REGRAS: readonly Regra[] = [
     motivo: 'Natureza genérica: conferir o que é antes de tratar como receita rural.' },
   { lado: 'pagar', padrao: /SOCIO|RESIDEN|\bAPTO\b|APARTAMENTO/, classe: 'fora', duvidosa: true,
     motivo: 'Despesa de sócio ou de imóvel residencial: só é despesa rural se for da atividade. Conferir.' },
-  { lado: 'pagar', padrao: /AERONAVE|EMBARCAC|HELICOPTERO/, classe: 'resultado', duvidosa: true,
-    motivo: 'Investimento só é despesa rural se o bem for usado na atividade (IN SRF nº 83/2001, art. 8º). Conferir o uso.' },
+  { lado: 'pagar', padrao: /AERONAVE|EMBARCAC|HELICOPTERO/, classe: 'fora', duvidosa: true,
+    motivo: 'Bem de uso possivelmente pessoal: só é investimento rural se for usado na atividade (IN SRF nº 83/2001, art. 8º). Fica fora até a confirmação do uso.' },
   { lado: 'pagar', padrao: /MERCADORIA|REVENDA/, classe: 'resultado', duvidosa: true,
     motivo: 'Compra para revenda: comercializar produtos de terceiros não é atividade rural (IN SRF nº 83/2001, art. 4º, II).' },
+  // Coerência com o receber: se o arrendamento recebido fica fora do resultado, o repasse dele também.
+  { lado: 'pagar', padrao: /REPASSE.*ARRENDAMENTO|ARRENDAMENTO.*REPASSE/, classe: 'fora', duvidosa: true,
+    motivo: 'Repasse de arrendamento recebido: acompanha a receita de arrendamento, que fica fora da atividade rural (IN SRF nº 83/2001, art. 4º, V). Se o contrato for de parceria, os dois voltam para o resultado.' },
   { lado: 'pagar', padrao: /REPASSE/, classe: 'resultado', duvidosa: true,
     motivo: 'Repasse a terceiros: se for a parte de outra pessoa numa receita recebida, não é despesa do produtor. Conferir.' },
-  { lado: 'pagar', padrao: /CONSTRUC|REFORMA/, classe: 'resultado', duvidosa: true,
-    motivo: 'Construção ou reforma só é investimento rural se for benfeitoria no imóvel rural. Conferir onde é a obra.' },
+  { lado: 'pagar', padrao: /CONSTRUC|REFORMA/, classe: 'fora', duvidosa: true,
+    motivo: 'Construção ou reforma só é investimento rural se for benfeitoria no imóvel rural (IN SRF nº 83/2001, art. 8º). Fica fora até confirmar onde é a obra.' },
 ];
 
 const normalizar = (t: string): string => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
