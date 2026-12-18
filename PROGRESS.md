@@ -205,8 +205,13 @@ _Última atualização: 07/12/2026 (fase 16)_
 ### Fase 22 — Relatório de Planejamento limpo (branch `fase-22-relatorio-limpo`, 07/12/2026)
 - Sem textos explicativos: indicadores em tabela; cuidados e base legal opcionais e em página própria. 252 testes (com a fase 21). Fase 21 na `main` (PR #27).
 
+### Fase 23 — Ajustes do Livro Caixa após análise (branch `fase-23-ajustes-livro-caixa`, 18/12/2026)
+- Bloco "Ajustes do Livro Caixa após análise" na aba Planejamento IRPF e nas Projeções: aumentar/diminuir receita ou despesa
+  com motivo; entra no IRPF estimado, no simulador e no prejuízo encadeado; relatórios de Planejamento listam os ajustes.
+  Não muda o arquivo, o caixa, as abas gráficas nem a ficha DIRPF. 261 testes.
+
 ## Em andamento
-- Nada em aberto: fases 21 e 22 publicadas.
+- Fase 23 (ajustes do Livro Caixa) em Pull Request, aguardando a Ananda.
 
 ## Pendências / dúvidas para a Ananda
 - CNPJ alfanumérico: confirmar se o PVA/leiaute vigente do LCDPR já aceita (o painel só alerta).

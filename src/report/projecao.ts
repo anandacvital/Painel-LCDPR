@@ -88,6 +88,9 @@ export function blocoIrpfProjetado(p: IrpfProjetado): string {
   const melhorPres = r.maisVantajosa === 'presumido';
   const selo = (ok: boolean): string => (ok ? '<span class="selo selo-melhor">Mais vantajosa</span>' : r.maisVantajosa === 'empate' ? '<span class="selo">Empate</span>' : '');
   const realizado = p.realizadoAte ? `Realizado (LCDPR até ${mesExtenso(p.realizadoAte)})` : `Realizado (sem LCDPR de ${p.ano})`;
+  // Coluna "Ajustes (análise)" só quando há ajuste do Livro Caixa para este CPF e ano. O valor da coluna
+  // é a diferença efetiva (se um ajuste zerou a receita ou a despesa, mostra o que de fato entrou).
+  const aj = p.ajustes.lista.length > 0;
   const dicas: string[] = [];
   if (r.resultado > 0 && p.equilibrio > 0) {
     dicas.push(`Os 20% da receita são a melhor opção: só valeria antecipar despesas se fossem mais ${formatarReais(p.equilibrio)} pagos até 31/12 (ponto de equilíbrio).`);
@@ -103,11 +106,11 @@ export function blocoIrpfProjetado(p: IrpfProjetado): string {
       <h3>${esc(p.nome)} <small>CPF ${esc(formatarCpfCnpj(p.cpf))} · ano-calendário ${p.ano}</small></h3>
       <div class="tabela-rolagem">
         <table class="tabela tabela-compacta">
-          <thead><tr><th></th><th class="num">${esc(realizado)}</th><th class="num">Previsto (Protheus)</th><th class="num">Ano projetado</th><th class="num">Provisões ${p.provisoesIncluidas ? '(já somadas)' : '(fora da soma)'}</th></tr></thead>
+          <thead><tr><th></th><th class="num">${esc(realizado)}</th><th class="num">Previsto (Protheus)</th>${aj ? '<th class="num">Ajustes (análise)</th>' : ''}<th class="num">Ano projetado</th><th class="num">Provisões ${p.provisoesIncluidas ? '(já somadas)' : '(fora da soma)'}</th></tr></thead>
           <tbody>
-            <tr><td>Receita bruta</td><td class="num agro">${formatarReais(p.realizado.receitas)}</td><td class="num">${formatarReais(p.previsto.receitas)}</td><td class="num agro">${formatarReais(p.entrada.receitaBruta)}</td><td class="num">${formatarReais(p.provisoes.receitas)}</td></tr>
-            <tr><td>Despesas</td><td class="num negativo">${formatarReais(p.realizado.despesas)}</td><td class="num">${formatarReais(p.previsto.despesas)}</td><td class="num negativo">${formatarReais(p.entrada.despesas)}</td><td class="num">${formatarReais(p.provisoes.despesas)}</td></tr>
-            <tr class="linha-total"><td>Resultado</td><td class="num">${formatarReais(p.realizado.receitas - p.realizado.despesas)}</td><td class="num">${formatarReais(p.previsto.receitas - p.previsto.despesas)}</td><td class="num">${formatarReais(r.resultado)}</td><td class="num">${formatarReais(p.provisoes.receitas - p.provisoes.despesas)}</td></tr>
+            <tr><td>Receita bruta</td><td class="num agro">${formatarReais(p.realizado.receitas)}</td><td class="num">${formatarReais(p.previsto.receitas)}</td>${aj ? `<td class="num">${formatarReais(p.entrada.receitaBruta - p.realizado.receitas - p.previsto.receitas)}</td>` : ''}<td class="num agro">${formatarReais(p.entrada.receitaBruta)}</td><td class="num">${formatarReais(p.provisoes.receitas)}</td></tr>
+            <tr><td>Despesas</td><td class="num negativo">${formatarReais(p.realizado.despesas)}</td><td class="num">${formatarReais(p.previsto.despesas)}</td>${aj ? `<td class="num">${formatarReais(p.entrada.despesas - p.realizado.despesas - p.previsto.despesas)}</td>` : ''}<td class="num negativo">${formatarReais(p.entrada.despesas)}</td><td class="num">${formatarReais(p.provisoes.despesas)}</td></tr>
+            <tr class="linha-total"><td>Resultado</td><td class="num">${formatarReais(p.realizado.receitas - p.realizado.despesas)}</td><td class="num">${formatarReais(p.previsto.receitas - p.previsto.despesas)}</td>${aj ? `<td class="num">${formatarReais(r.resultado - (p.realizado.receitas - p.realizado.despesas) - (p.previsto.receitas - p.previsto.despesas))}</td>` : ''}<td class="num">${formatarReais(r.resultado)}</td><td class="num">${formatarReais(p.provisoes.receitas - p.provisoes.despesas)}</td></tr>
           </tbody>
         </table>
       </div>

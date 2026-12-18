@@ -14,6 +14,7 @@
  * corporativo): nesse caso o painel funciona só em memória.
  */
 import type { Cenario } from '../domain/cenarios';
+import { ajusteValido, type AjusteLivroCaixa } from '../domain/ajustesCaixa';
 import type { Natureza } from '../domain/naturezas';
 import type { ConfigProjecao } from '../domain/projecao';
 import type { ResultadoAnalise } from '../parser/modelo';
@@ -114,6 +115,27 @@ export async function salvarCenarios(cenarios: readonly Cenario[]): Promise<void
 export async function carregarCenarios(): Promise<Cenario[]> {
   try {
     return ((await transacao('readonly', (l) => l.get('todos') as IDBRequest<Cenario[] | undefined>, LOJA_CENARIOS)) ?? []);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Ajustes do Livro Caixa após análise: guardados na loja dos cenários, com chave própria
+ * (não precisa de banco novo). Só com "Manter" ligado, como os cenários.
+ */
+export async function salvarAjustesCaixa(ajustes: readonly AjusteLivroCaixa[]): Promise<void> {
+  try {
+    await transacao('readwrite', (l) => l.put([...ajustes], 'ajustes-livro-caixa'), LOJA_CENARIOS);
+  } catch {
+    /* sem IndexedDB: segue só em memória */
+  }
+}
+
+export async function carregarAjustesCaixa(): Promise<AjusteLivroCaixa[]> {
+  try {
+    const lidos = await transacao('readonly', (l) => l.get('ajustes-livro-caixa') as IDBRequest<unknown[] | undefined>, LOJA_CENARIOS);
+    return (lidos ?? []).filter(ajusteValido);
   } catch {
     return [];
   }

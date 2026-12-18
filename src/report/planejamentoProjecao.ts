@@ -17,6 +17,7 @@ import { esc } from '../ui/html';
 import { cabecalho, cuidadosNoRelatorio, imprimir, RODAPE, slug } from './impressao';
 import { AVISO_PROJECAO } from './projecao';
 import { linhaEquilibrio, linhasMemoria, quadroRealX20, type LinhaRealX20 } from './realX20';
+import { tabelaAjustesRelatorio } from './ajustesCaixa';
 
 export interface DadosPlanejamentoProjecao {
   rotuloProdutor: string;
@@ -112,18 +113,24 @@ function secaoCpf(d: DadosPlanejamentoProjecao, b: IrpfProjetado): string {
   const candDoCpf = d.candidatos.filter((p) => p.cpf === b.cpf);
   const eq = linhaEquilibrio(r, s.equilibrio);
   const realizado = b.realizadoAte ? `Realizado (LCDPR até ${mesExtenso(b.realizadoAte)})` : `Realizado (sem LCDPR de ${b.ano})`;
+  // Ajustes após análise (mesmos em todos os cenários): diferença efetiva entre a base e o LCDPR + Protheus.
+  const ajRec = b.entrada.receitaBruta - b.realizado.receitas - b.previsto.receitas;
+  const ajDesp = b.entrada.despesas - b.realizado.despesas - b.previsto.despesas;
+  const temAj = b.ajustes.lista.length > 0;
+  const colAj = (v: Centavos): string => (temAj ? `<td class="num">${formatarReais(v)}</td>` : '');
   return `
     <section class="rel-bloco rel-nova-pagina">
       <h2>${esc(b.nome)} <small class="rel-nota">CPF ${esc(formatarCpfCnpj(b.cpf))} · ano-calendário ${b.ano}</small></h2>
       <h3>De onde vem o resultado</h3>
       <table class="rel-tabela rel-compacta rel-sem-quebra">
-        <thead><tr><th></th><th class="num">${esc(realizado)}</th><th class="num">Previsto (Protheus)</th><th class="num">Antecipado</th><th class="num">Ano projetado</th></tr></thead>
+        <thead><tr><th></th><th class="num">${esc(realizado)}</th><th class="num">Previsto (Protheus)</th>${temAj ? '<th class="num">Ajustes (análise)</th>' : ''}<th class="num">Antecipado</th><th class="num">Ano projetado</th></tr></thead>
         <tbody>
-          <tr><td>Receita bruta</td><td class="num">${formatarReais(b.realizado.receitas)}</td><td class="num">${formatarReais(b.previsto.receitas)}</td><td class="num">—</td><td class="num">${formatarReais(r.receitaBruta)}</td></tr>
-          <tr><td>Despesas</td><td class="num">${formatarReais(b.realizado.despesas)}</td><td class="num">${formatarReais(b.previsto.despesas)}</td><td class="num">${formatarReais(soma(selDoCpf))}</td><td class="num">${formatarReais(r.despesas)}</td></tr>
-          <tr><td><strong>Resultado</strong></td><td class="num">${formatarReais(b.realizado.receitas - b.realizado.despesas)}</td><td class="num">${formatarReais(b.previsto.receitas - b.previsto.despesas)}</td><td class="num">${selDoCpf.length ? formatarReais(-soma(selDoCpf)) : '—'}</td><td class="num"><strong>${formatarReais(r.resultado)}</strong></td></tr>
+          <tr><td>Receita bruta</td><td class="num">${formatarReais(b.realizado.receitas)}</td><td class="num">${formatarReais(b.previsto.receitas)}</td>${colAj(ajRec)}<td class="num">—</td><td class="num">${formatarReais(r.receitaBruta)}</td></tr>
+          <tr><td>Despesas</td><td class="num">${formatarReais(b.realizado.despesas)}</td><td class="num">${formatarReais(b.previsto.despesas)}</td>${colAj(ajDesp)}<td class="num">${formatarReais(soma(selDoCpf))}</td><td class="num">${formatarReais(r.despesas)}</td></tr>
+          <tr><td><strong>Resultado</strong></td><td class="num">${formatarReais(b.realizado.receitas - b.realizado.despesas)}</td><td class="num">${formatarReais(b.previsto.receitas - b.previsto.despesas)}</td>${colAj(ajRec - ajDesp)}<td class="num">${selDoCpf.length ? formatarReais(-soma(selDoCpf)) : '—'}</td><td class="num"><strong>${formatarReais(r.resultado)}</strong></td></tr>
         </tbody>
       </table>
+      ${tabelaAjustesRelatorio(b.ajustes.lista)}
 
       <h3>Resultado real x 20% da receita bruta${selDoCpf.length ? ' (com os selecionados)' : ''}</h3>
       <table class="rel-tabela rel-compacta rel-sem-quebra">

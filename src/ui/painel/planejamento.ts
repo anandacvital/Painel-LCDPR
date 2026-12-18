@@ -27,6 +27,8 @@ import { htmlFichaDirpf, imprimirDirpf } from '../../report/dirpf';
 import { esc } from '../html';
 import { iconeAlerta, iconeImpressora } from '../icones';
 import type { Visao } from './contexto';
+import { blocoAjustesCaixa, ligarAjustesCaixa } from '../ajustesCaixa';
+import type { AjusteLivroCaixa } from '../../domain/ajustesCaixa';
 
 /** Valores digitados na aba (guardados no estado do Painel). */
 export interface EstadoPlano {
@@ -47,10 +49,16 @@ export interface EstadoPlano {
   aoMudarCenarios?: (lista: Cenario[]) => void;
   /** true quando os cenários estão sendo guardados no navegador. */
   cenariosGuardados?: () => boolean;
+  /**
+   * Ajustes do Livro Caixa após análise (todos os CPFs e anos). Valem aqui e nas Projeções,
+   * como o prejuízo inicial. Gravados no navegador só com "Manter" ligado.
+   */
+  ajustesCaixa: AjusteLivroCaixa[];
+  aoMudarAjustesCaixa?: (lista: AjusteLivroCaixa[]) => void;
 }
 
 export function novoEstadoPlano(): EstadoPlano {
-  return { prejuizoInicial: {}, usarProjecao: true, cpfSimulacao: '', anteciparDespesas: 0, postergarReceitas: 0, cenarios: [] };
+  return { prejuizoInicial: {}, usarProjecao: true, cpfSimulacao: '', anteciparDespesas: 0, postergarReceitas: 0, cenarios: [], ajustesCaixa: [] };
 }
 
 /** Cenários de um produtor e ano. */
@@ -71,6 +79,7 @@ export function montarPlanos(analises: readonly ResultadoAnalise[], v: Visao, e:
       usarProjecao: e.usarProjecao,
       anteciparDespesas: simula ? e.anteciparDespesas : 0,
       postergarReceitas: simula ? e.postergarReceitas : 0,
+      ajustes: e.ajustesCaixa,
     });
     return p ? [p] : [];
   });
@@ -131,9 +140,11 @@ function blocoOpcoes(p: PlanoProdutor): string {
     <div class="plano-opcoes">
       <div class="plano-opcao ${melhorReal ? 'melhor' : ''}">
         <div class="plano-opcao-topo"><h4>Resultado real</h4>${selo(melhorReal)}</div>
-        <p class="ajuda">Receitas menos despesas do Livro Caixa (art. 4º).</p>
-        ${linha('Receita bruta', r.receitaBruta)}
-        ${linha('(−) Despesas', r.despesas)}
+        <p class="ajuda">Receitas menos despesas do Livro Caixa (art. 4º)${p.ajustes.lista.length ? ', com os ajustes após análise' : ''}.</p>
+        ${p.ajustes.receitas ? linha('Receita do Livro Caixa', p.ajustes.antes.receitaBruta) + linha('(±) Ajustes na receita', p.ajustes.receitas) : ''}
+        ${linha(p.ajustes.receitas ? 'Receita bruta ajustada' : 'Receita bruta', r.receitaBruta)}
+        ${p.ajustes.despesas ? linha('Despesas do Livro Caixa', p.ajustes.antes.despesas) + linha('(±) Ajustes na despesa', p.ajustes.despesas) : ''}
+        ${linha(p.ajustes.despesas ? '(−) Despesas ajustadas' : '(−) Despesas', r.despesas)}
         ${linha('= Resultado', r.resultado, 'plano-subtotal')}
         ${r.real.prejuizoCompensado ? linha('(−) Prejuízo compensado', r.real.prejuizoCompensado) : ''}
         ${linha('Base de cálculo', r.real.base, 'plano-subtotal')}
@@ -144,7 +155,7 @@ function blocoOpcoes(p: PlanoProdutor): string {
         <div class="plano-opcao-topo"><h4>20% da receita bruta</h4>${selo(melhorPres)}</div>
         <p class="ajuda">Opção do art. 5º: a base é 20% da receita, quaisquer que sejam as despesas.</p>
         ${r.presumido.cabivel ? `
-          ${linha('Receita bruta', r.receitaBruta)}
+          ${linha(p.ajustes.receitas ? 'Receita bruta ajustada' : 'Receita bruta', r.receitaBruta)}
           ${linha(`× ${pctTexto(PERCENTUAL_PRESUMIDO)}`, r.presumido.base, 'plano-subtotal')}
           ${linha('Base de cálculo', r.presumido.base, 'plano-subtotal')}
           ${linha('Imposto estimado', r.presumido.impostoEstimado, 'plano-imposto')}
@@ -243,7 +254,7 @@ function blocoSimulador(planos: readonly PlanoProdutor[], e: EstadoPlano): strin
       <p class="plano-equilibrio">${esc(textoEquilibrio(p))}</p>
       <div class="tabela-rolagem">
         <table class="tabela tabela-compacta">
-          <thead><tr><th></th><th class="num">Hoje</th><th class="num">Com a simulação</th></tr></thead>
+          <thead><tr><th></th><th class="num">Hoje${p.ajustes.lista.length ? ' (com ajustes)' : ''}</th><th class="num">Com a simulação</th></tr></thead>
           <tbody>
             <tr><td>Receita bruta</td><td class="num">${formatarReais(s.antes.receitaBruta)}</td><td class="num">${formatarReais(s.depois.receitaBruta)}</td></tr>
             <tr><td>Despesas</td><td class="num">${formatarReais(s.antes.despesas)}</td><td class="num">${formatarReais(s.depois.despesas)}</td></tr>
@@ -309,6 +320,9 @@ function blocoCenarios(p: PlanoProdutor, e: EstadoPlano): string {
     </div>`;
 }
 
+/** Rótulo da base antes dos ajustes: na prévia com projeção, é o ano projetado. */
+const p0Rotulo = (planos: readonly PlanoProdutor[]): string => (planos.some((p) => p.usaProjecao) ? 'Livro Caixa projetado' : 'Livro Caixa');
+
 /** Bloco 5: checklist de cuidados. */
 function blocoCuidados(): string {
   return `
@@ -366,6 +380,13 @@ export function abaPlanejamento(raiz: HTMLElement, analises: readonly ResultadoA
           <strong>Ano em andamento.</strong> O arquivo é uma prévia; a projeção completa o ano até dezembro.
           <label class="plano-alternar"><input type="checkbox" data-projecao ${e.usarProjecao ? 'checked' : ''} /> Calcular com a projeção até dezembro</label>
         </div>` : ''}
+      ${blocoAjustesCaixa(
+        e,
+        planos.map((p) => ({ cpf: p.cpf, nome: p.nome })),
+        v.ano,
+        planos.map((p) => ({ cpf: p.cpf, nome: p.nome, antes: p.ajustes.antes, depois: { receitaBruta: p.irpf.receitaBruta, despesas: p.irpf.despesas }, limitado: p.ajustes.limitado })),
+        p0Rotulo(planos),
+      )}
       ${planos.map((p) => cartaoProdutor(p, analises, e, fichas.find((f) => f.cpf === p.cpf))).join('')}
       ${blocoSimulador(planos, e)}
       ${blocoCuidados()}
@@ -409,6 +430,7 @@ export function abaPlanejamento(raiz: HTMLElement, analises: readonly ResultadoA
       desenhar();
     });
     ligarSeletorOrientacao(raiz);
+    ligarAjustesCaixa(raiz, e, v.ano, desenhar);
     raiz.querySelector<HTMLButtonElement>('[data-imprimir-plano]')?.addEventListener('click', () => imprimirPlanejamento(v, planos, e));
     // Ficha DIRPF: vazio = todos os produtores (um por página); com CPF = só aquele.
     raiz.querySelectorAll<HTMLButtonElement>('[data-imprimir-dirpf]').forEach((b) => {

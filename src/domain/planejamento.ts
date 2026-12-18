@@ -31,6 +31,7 @@ import {
   type ResultadoSimulacao,
 } from './irpf';
 import type { ArquivoLcdpr } from '../parser/modelo';
+import { aplicarAjustes, efeitoAjustes, type AjusteLivroCaixa, type EfeitoAjustes } from './ajustesCaixa';
 
 /**
  * Limite de receita bruta da atividade rural acima do qual o LCDPR é obrigatório:
@@ -132,6 +133,11 @@ export interface OpcoesPlano {
   usarProjecao?: boolean;
   anteciparDespesas?: Centavos;
   postergarReceitas?: Centavos;
+  /**
+   * Ajustes após análise do Livro Caixa (domain/ajustesCaixa.ts), de qualquer CPF e ano: cada um
+   * entra no ano e no CPF a que pertence (inclusive nos anos anteriores, para o prejuízo encadeado).
+   */
+  ajustes?: readonly AjusteLivroCaixa[];
 }
 
 export interface PlanoProdutor {
@@ -146,6 +152,12 @@ export interface PlanoProdutor {
   /** O que entrou no cálculo: realizado ou projetado. */
   usaProjecao: boolean;
   entrada: EntradaIrpf;
+  /**
+   * Ajustes após análise considerados no ano (já somados na `entrada`) e a base antes deles
+   * (realizado ou projetado, como saiu do Livro Caixa). `limitado` = algum ajuste tentou deixar
+   * receita ou despesa negativa e o valor foi zerado.
+   */
+  ajustes: EfeitoAjustes & { antes: { receitaBruta: Centavos; despesas: Centavos }; limitado: boolean };
   irpf: ResultadoIrpf;
   /** Despesa a mais que faz o resultado real empatar com os 20%. */
   equilibrio: Centavos;
@@ -181,20 +193,27 @@ export function planejarProdutor(arquivos: readonly ArquivoLcdpr[], ano: number,
     projecao = projetarAno(mensal(doAno.lancamentos, ano), mesesFechados(previa), anterior ? mensal(anterior.lancamentos, ano - 1) : undefined);
   }
   const usaProjecao = projecao !== null && (o.usarProjecao ?? true);
-  const receitaBruta = usaProjecao ? projecao!.receitaBruta : t.receitas;
-  const despesas = usaProjecao ? projecao!.despesas : t.despesas;
+  const antes = { receitaBruta: usaProjecao ? projecao!.receitaBruta : t.receitas, despesas: usaProjecao ? projecao!.despesas : t.despesas };
+  // Ajustes após análise (simulação): mudam a base do IRPF, não o caixa nem o arquivo.
+  const ef = efeitoAjustes(o.ajustes, cpf, ano);
+  const { receitaBruta, despesas, limitado } = aplicarAjustes(antes, ef);
 
-  // Prejuízo: anos anteriores carregados, cada um pelo seu resultado realizado.
+  // Prejuízo: anos anteriores carregados, cada um pelo seu resultado realizado (com os ajustes daquele ano).
   const resultados = arquivos
     .filter((a) => a.anoBase !== null && a.anoBase < ano)
-    .map((a) => ({ ano: a.anoBase!, resultado: totalizar(a.lancamentos).resultado, opcao20: a.formaApuracao === '2' }));
+    .map((a) => {
+      const tt = totalizar(a.lancamentos);
+      const aj = aplicarAjustes({ receitaBruta: tt.receitas, despesas: tt.despesas }, efeitoAjustes(o.ajustes, cpf, a.anoBase!));
+      return { ano: a.anoBase!, resultado: aj.receitaBruta - aj.despesas, opcao20: a.formaApuracao === '2' };
+    });
   const prejuizo = encadearPrejuizo(resultados, o.prejuizoInicial ?? 0, ano);
 
   const entrada: EntradaIrpf = { receitaBruta, despesas, prejuizoAnterior: prejuizo.saldoNoInicio, ano };
   const ultimo = [...doAno.lancamentos].sort((a, b) => a.data.iso.localeCompare(b.data.iso) || a.linha - b.linha).at(-1);
   const caixaFimAno = ultimo
     ? {
-        valor: ultimo.saldo + (usaProjecao ? (receitaBruta - t.receitas) - (despesas - t.despesas) : 0),
+        // O caixa usa a base SEM os ajustes: ajuste é correção da base do imposto, não dinheiro.
+        valor: ultimo.saldo + (usaProjecao ? (antes.receitaBruta - t.receitas) - (antes.despesas - t.despesas) : 0),
         projetado: usaProjecao,
       }
     : null;
@@ -208,6 +227,7 @@ export function planejarProdutor(arquivos: readonly ArquivoLcdpr[], ano: number,
     projecao,
     usaProjecao,
     entrada,
+    ajustes: { ...ef, antes, limitado },
     irpf: calcularIrpf(entrada),
     equilibrio: pontoEquilibrio(entrada),
     simulacao: simular(entrada, { anteciparDespesas: o.anteciparDespesas ?? 0, postergarReceitas: o.postergarReceitas ?? 0 }),

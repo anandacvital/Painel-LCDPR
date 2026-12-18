@@ -219,6 +219,16 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
 - Possível baixa pendente: atrasado com lançamento de mesmo valor no LCDPR do CPF até 45 dias do vencimento (só sinal).
 - Configuração guardada no IndexedDB (loja `protheus`, banco v4) só com "Manter" ligado; os títulos NUNCA são guardados.
 
+## 8.6 Ajustes do Livro Caixa após análise (`src/domain/ajustesCaixa.ts`, `src/ui/ajustesCaixa.ts`, `src/report/ajustesCaixa.ts`)
+- Pedido da Ananda (18/12/2026): lugar para digitar valores a AUMENTAR ou DIMINUIR na receita ou na despesa depois da análise
+  detalhada do Livro Caixa (ex.: arrendamento lançado como receita rural, despesa paga e não lançada, despesa pessoal).
+- Cada ajuste é de um CPF e um ano (art. 13), com motivo obrigatório na prática ("Ajuste sem descrição" se vazio) e sugestões genéricas.
+- É SIMULAÇÃO: entra no Planejamento IRPF (real x 20%, simulador, cenários, prejuízo encadeado dos anos seguintes) e no IRPF
+  projetado das Projeções. NÃO muda o TXT, as abas gráficas, os relatórios do Livro Caixa, a ficha DIRPF nem o caixa
+  (`caixaFimAno` usa a base sem ajustes). Receita/despesa nunca ficam negativas (zeradas, com aviso).
+- Uma lista só (`EstadoPlano.ajustesCaixa`), mostrada nos dois módulos. Relatórios de Planejamento mostram a tabela dos ajustes
+  (só quando há). Guardados no IndexedDB (loja `cenarios`, chave `ajustes-livro-caixa`, sem banco novo) só com "Manter" ligado.
+
 ## 9. Decisões registradas
 - 25/11/2026: valores em centavos inteiros; CSP sem conexão de rede no build;
   verificação de sigilo no CI; ECharts adiado para a Fase 3.
@@ -311,3 +321,4 @@ LCDPR, perguntas 47 e 52; Lei nº 8.023/1990, art. 13). Por isso o critério pad
   parcela a deduzir, redução da Lei 15.270) em vez de frase. Aviso de estimativa vira campo do cabeçalho. "Cuidados e base
   legal" (com premissas e avisos completos) só se marcar "Incluir cuidados e base legal" (`definirCuidados`, junto do seletor
   de papel; desligado por padrão, só na memória da página) e SEMPRE em página própria.
+- 18/12/2026: fase 23. Ajustes do Livro Caixa após análise (seção 8.6), valendo no Planejamento IRPF e nas Projeções.

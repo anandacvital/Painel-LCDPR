@@ -1324,3 +1324,59 @@ details.explicacao[open] > summary {
 tr.linha-alerta td {
   background: var(--gp-atencao-fundo);
 }
+
+/* ---- Ajustes do Livro Caixa após análise (Planejamento e Projeções) ---- */
+.ajustes-caixa > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.ajustes-caixa > summary h3 {
+  display: inline;
+  margin: 0;
+}
+.ajustes-form {
+  align-items: flex-end;
+  margin: var(--esp-3) 0;
+}
+.ajustes-form select {
+  padding: 8px 10px;
+  border: 1px solid var(--gp-borda);
+  border-radius: 6px;
+  font: inherit;
+}
+.ajustes-motivo input {
+  width: 320px;
+}
+.campo-tabela {
+  width: 100%;
+  min-width: 90px;
+  padding: 4px 6px;
+  border: 1px solid var(--gp-borda);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--gp-texto);
+}
+.tabela-ajustes td.num .campo-tabela {
+  font-family: var(--fonte-numero);
+  text-align: right;
+  max-width: 140px;
+}
+.tabela-ajustes td:nth-last-child(3) .campo-tabela {
+  min-width: 220px;
+}
+.ajustes-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--gp-texto-suave);
+}
+.tabela-ajustes td.num,
+.tabela-ajustes-resumo td.num {
+  white-space: nowrap;
+}
