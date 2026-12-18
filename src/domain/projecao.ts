@@ -26,6 +26,7 @@
  */
 import { valorDespesa, valorReceita } from './agregacoes';
 import type { Centavos } from './dinheiro';
+import { aplicarAjustes, efeitoAjustes, type AjusteLivroCaixa, type EfeitoAjustes } from './ajustesCaixa';
 import { calcularIrpf, pontoEquilibrio, tabelaDoAno, type EntradaIrpf, type ResultadoIrpf } from './irpf';
 import { chaveMes, mesesEntre } from './periodo';
 import { planejarProdutor } from './planejamento';
@@ -466,6 +467,8 @@ export interface IrpfProjetado {
   provisoesIncluidas: boolean;
   /** Mês final do LCDPR usado como realizado. */
   realizadoAte: string | null;
+  /** Ajustes após análise do Livro Caixa (mesmos do Planejamento IRPF), já somados na `entrada`. */
+  ajustes: EfeitoAjustes & { limitado: boolean };
   entrada: EntradaIrpf;
   irpf: ResultadoIrpf;
   /** Despesa a mais (paga até 31/12) que faz o resultado real empatar com os 20%. */
@@ -489,8 +492,9 @@ export function irpfProjetado(
   cpf: string,
   nome: string,
   prejuizoInicial = 0,
+  ajustes: readonly AjusteLivroCaixa[] = [],
 ): IrpfProjetado {
-  const plano = planejarProdutor(arquivosDoCpf, ano, { prejuizoInicial, usarProjecao: false });
+  const plano = planejarProdutor(arquivosDoCpf, ano, { prejuizoInicial, usarProjecao: false, ajustes });
   const realizado = plano ? { receitas: plano.realizado.receitas, despesas: plano.realizado.despesas } : { receitas: 0, despesas: 0 };
   const prejuizoAnterior = plano ? plano.prejuizo.saldoNoInicio : Math.max(0, prejuizoInicial);
   const doAno = arquivosDoCpf.filter((a) => a.anoBase === ano);
@@ -515,9 +519,12 @@ export function irpfProjetado(
       despesasProximoAno += p.valor;
     }
   }
+  // Ajustes após análise: corrigem a base do imposto (realizado + previsto), nunca o caixa.
+  const ef = efeitoAjustes(ajustes, cpf, ano);
+  const aj = aplicarAjustes({ receitaBruta: realizado.receitas + previsto.receitas, despesas: realizado.despesas + previsto.despesas }, ef);
   const entrada: EntradaIrpf = {
-    receitaBruta: realizado.receitas + previsto.receitas,
-    despesas: realizado.despesas + previsto.despesas,
+    receitaBruta: aj.receitaBruta,
+    despesas: aj.despesas,
     prejuizoAnterior,
     ano,
   };
@@ -531,6 +538,7 @@ export function irpfProjetado(
     provisoes,
     provisoesIncluidas: cfg.incluirProvisoes,
     realizadoAte,
+    ajustes: { ...ef, limitado: aj.limitado },
     entrada,
     irpf: calcularIrpf(entrada),
     equilibrio: pontoEquilibrio(entrada),

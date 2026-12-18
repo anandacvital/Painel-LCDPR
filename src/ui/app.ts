@@ -29,8 +29,10 @@ import {
   salvarAnalise,
   carregarAjustes,
   carregarCenarios,
+  carregarAjustesCaixa,
   salvarAjustes,
   salvarCenarios,
+  salvarAjustesCaixa,
   carregarConfigProjecao,
   salvarConfigProjecao,
 } from './armazenamento';
@@ -90,6 +92,10 @@ export function iniciarApp(raiz: HTMLElement): void {
   estado.painel.plano.cenariosGuardados = () => estado.manterDados;
   estado.painel.plano.aoMudarCenarios = (lista) => {
     if (estado.manterDados) void salvarCenarios(lista);
+  };
+  // Ajustes do Livro Caixa após análise (Planejamento e Projeções): mesma regra.
+  estado.painel.plano.aoMudarAjustesCaixa = (lista) => {
+    if (estado.manterDados) void salvarAjustesCaixa(lista);
   };
   // Reclassificação de naturezas de despesa: mesma regra (só com "Manter" ligado).
   estado.painel.aoMudarAjustes = (ajustes) => {
@@ -185,7 +191,7 @@ export function iniciarApp(raiz: HTMLElement): void {
     if (nasProjecoes) {
       semaforoTopo.hidden = true;
       moduloPainel.innerHTML = '';
-      montarProjecoes(moduloProjecoes, [...estado.analises.values()], estado.projecoes, estado.painel.plano.prejuizoInicial);
+      montarProjecoes(moduloProjecoes, [...estado.analises.values()], estado.projecoes, estado.painel.plano);
       return;
     }
     moduloProjecoes.innerHTML = '';
@@ -359,6 +365,7 @@ export function iniciarApp(raiz: HTMLElement): void {
     if (manter.checked) {
       for (const [chave, r] of estado.analises) await salvarAnalise(chave, r);
       await salvarCenarios(estado.painel.plano.cenarios);
+      await salvarAjustesCaixa(estado.painel.plano.ajustesCaixa);
       await salvarAjustes(estado.painel.ajustes);
       await salvarConfigProjecao(estado.projecoes.config);
       status.textContent = 'As análises serão mantidas neste navegador até você apagá-las.';
@@ -373,6 +380,7 @@ export function iniciarApp(raiz: HTMLElement): void {
     if (google) desconectarGoogle();
     estado.analises.clear();
     estado.painel.plano.cenarios = [];
+    estado.painel.plano.ajustesCaixa = [];
     estado.painel.ajustes = {};
     estado.projecoes = { ...novoEstadoProjecoes(novaConfigProjecao()), aoMudarConfig: estado.projecoes.aoMudarConfig! };
     estado.selecionada = null;
@@ -386,6 +394,11 @@ export function iniciarApp(raiz: HTMLElement): void {
   if (estado.manterDados) {
     void carregarCenarios().then((cenarios) => {
       if (cenarios.length) estado.painel.plano.cenarios = cenarios;
+    });
+    void carregarAjustesCaixa().then((lista) => {
+      // Junta com o que já foi digitado nesta página antes de a leitura terminar.
+      const ids = new Set(estado.painel.plano.ajustesCaixa.map((a) => a.id));
+      estado.painel.plano.ajustesCaixa = [...lista.filter((a) => !ids.has(a.id)), ...estado.painel.plano.ajustesCaixa];
     });
     void carregarConfigProjecao().then((config) => {
       // Mescla com o padrão: campos e filiais-padrão novos entram sem desfazer as escolhas salvas.

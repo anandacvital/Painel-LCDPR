@@ -46,6 +46,8 @@ import { liberarGraficos } from '../graficos/echarts';
 import { baixarArquivo, esc, numeroBR } from '../html';
 import { iconeAlerta, iconeImpressora, iconeInfo } from '../icones';
 import { cartaoKpi } from '../painel/componentes';
+import type { EstadoPlano } from '../painel/planejamento';
+import { blocoAjustesCaixa, ligarAjustesCaixa } from '../ajustesCaixa';
 
 const TODOS = 'todos';
 
@@ -122,9 +124,14 @@ export async function importarPlanilhas(estado: EstadoProjecoes, arquivos: reado
 const titulosDe = (e: EstadoProjecoes): TituloProtheus[] => [...(e.pagar?.titulos ?? []), ...(e.receber?.titulos ?? [])];
 
 /** Desenha o módulo inteiro. */
-export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoAnalise[], estado: EstadoProjecoes, prejuizoInicial: Readonly<Record<string, Centavos>>): void {
+/**
+ * @param plano estado da aba Planejamento IRPF do Painel: o prejuízo inicial e os ajustes do Livro Caixa
+ *   após análise valem aqui também (digitados num lugar, valem no outro).
+ */
+export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoAnalise[], estado: EstadoProjecoes, plano: Pick<EstadoPlano, 'prejuizoInicial' | 'ajustesCaixa' | 'aoMudarAjustesCaixa' | 'cenariosGuardados'>): void {
   liberarGraficos(raiz);
-  const redesenhar = (): void => montarProjecoes(raiz, analises, estado, prejuizoInicial);
+  const prejuizoInicial = plano.prejuizoInicial;
+  const redesenhar = (): void => montarProjecoes(raiz, analises, estado, plano);
   const mudouConfig = (): void => {
     estado.aoMudarConfig?.(estado.config);
     redesenhar();
@@ -190,7 +197,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   const caixa = projetarCaixa(arquivosSel, { ...dist, parcelas: parcelasSel }, cfg, ano);
   const cpfsIrpf = cpfsSel.filter((c) => parcelasSel.some((p) => p.cpf === c) || (arquivosPorCpf.get(c) ?? []).some((a) => a.anoBase === ano));
   const irpfDe = (d: typeof dist) =>
-    cpfsIrpf.map((c) => irpfProjetado(arquivosPorCpf.get(c) ?? [], d.parcelas.filter((p) => p.cpf === c), cfg, ano, c, produtores.get(c) ?? c, prejuizoInicial[c] ?? 0));
+    cpfsIrpf.map((c) => irpfProjetado(arquivosPorCpf.get(c) ?? [], d.parcelas.filter((p) => p.cpf === c), cfg, ano, c, produtores.get(c) ?? c, prejuizoInicial[c] ?? 0, plano.ajustesCaixa));
   const irpfs = irpfDe(dist);
   const irpfsBase = distBase === dist ? irpfs : irpfDe(distBase);
   const baixas = possiveisBaixas(parcelasSel, arquivosPorCpf);
@@ -243,6 +250,19 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
       <div class="grafico" id="g-projecao" data-grafico style="height:340px" role="img" aria-label="Caixa mês a mês"></div>
       ${tabelaMensalProjecao(caixa.meses)}
     </details>
+    ${blocoAjustesCaixa(
+      plano,
+      listaProdutores.filter((p) => cpfsSel.includes(p.cpf)),
+      ano,
+      irpfs.map((p) => ({
+        cpf: p.cpf,
+        nome: p.nome,
+        antes: { receitaBruta: p.realizado.receitas + p.previsto.receitas, despesas: p.realizado.despesas + p.previsto.despesas },
+        depois: { receitaBruta: p.entrada.receitaBruta, despesas: p.entrada.despesas },
+        limitado: p.ajustes.limitado,
+      })),
+      'LCDPR + Protheus',
+    )}
     <section class="card">
       <h2>IRPF da atividade rural projetado para ${ano}</h2>
       <p class="nota-ano-civil">${iconeInfo}${esc(AVISO_ESTIMATIVA)} O prejuízo de anos anteriores é o mesmo informado na aba Planejamento IRPF do Painel. IRPF é por CPF (Lei nº 8.023/1990, art. 13): no condomínio cada um tributa a sua parte.</p>
@@ -261,6 +281,7 @@ export function montarProjecoes(raiz: HTMLElement, analises: readonly ResultadoA
   };
   blocoCaixa.addEventListener('toggle', desenharCaixa);
   ligarImportacao(raiz, estado, listaProdutores, redesenhar);
+  ligarAjustesCaixa(raiz, plano, ano, redesenhar);
 
   // ---- Eventos -----------------------------------------------------------------------
   raiz.querySelectorAll<HTMLButtonElement>('[data-card-lista]').forEach((b) => {

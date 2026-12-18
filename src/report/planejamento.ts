@@ -13,6 +13,7 @@ import { esc } from '../ui/html';
 import type { Visao } from '../ui/painel/contexto';
 import { cabecalho, cuidadosNoRelatorio, imprimir, RODAPE, slug } from './impressao';
 import { linhaEquilibrio, linhasMemoria, quadroRealX20 } from './realX20';
+import { tabelaAjustesRelatorio } from './ajustesCaixa';
 
 /** Só os campos do estado da aba que o relatório usa. */
 export interface DadosSimulacao {
@@ -80,12 +81,17 @@ function secaoProdutor(p: PlanoProdutor, sim: DadosSimulacao, novaPagina = false
     <section class="rel-bloco ${novaPagina ? 'rel-nova-pagina' : ''}">
       <h2>${esc(p.nome)} <small class="rel-nota">CPF ${esc(formatarCpfCnpj(p.cpf))} · LCDPR ${p.obrigatoriedade.obrigado ? 'obrigatório' : 'opcional'} (receita bruta ${formatarReais(p.obrigatoriedade.receitaBruta)})</small></h2>
       ${projecao}
+      ${tabelaAjustesRelatorio(p.ajustes.lista)}
       <h3>Resultado real x 20% da receita bruta</h3>
       <table class="rel-tabela rel-compacta rel-sem-quebra">
         <thead><tr><th></th><th class="num">Resultado real</th><th class="num">20% da receita bruta</th></tr></thead>
         <tbody>
-          <tr><td>Receita bruta</td><td class="num">${formatarReais(r.receitaBruta)}</td><td class="num">${formatarReais(r.receitaBruta)}</td></tr>
-          <tr><td>Despesas</td><td class="num">${formatarReais(r.despesas)}</td><td class="num">—</td></tr>
+          ${p.ajustes.receitas ? `<tr><td>Receita do Livro Caixa</td><td class="num">${formatarReais(p.ajustes.antes.receitaBruta)}</td><td class="num">${formatarReais(p.ajustes.antes.receitaBruta)}</td></tr>
+          <tr><td>(±) Ajustes na receita</td><td class="num">${formatarReais(r.receitaBruta - p.ajustes.antes.receitaBruta)}</td><td class="num">${formatarReais(r.receitaBruta - p.ajustes.antes.receitaBruta)}</td></tr>` : ''}
+          <tr><td>Receita bruta${p.ajustes.receitas ? ' ajustada' : ''}</td><td class="num">${formatarReais(r.receitaBruta)}</td><td class="num">${formatarReais(r.receitaBruta)}</td></tr>
+          ${p.ajustes.despesas ? `<tr><td>Despesas do Livro Caixa</td><td class="num">${formatarReais(p.ajustes.antes.despesas)}</td><td class="num">—</td></tr>
+          <tr><td>(±) Ajustes na despesa</td><td class="num">${formatarReais(r.despesas - p.ajustes.antes.despesas)}</td><td class="num">—</td></tr>` : ''}
+          <tr><td>Despesas${p.ajustes.despesas ? ' ajustadas' : ''}</td><td class="num">${formatarReais(r.despesas)}</td><td class="num">—</td></tr>
           <tr><td>Prejuízo compensado</td><td class="num">${formatarReais(r.real.prejuizoCompensado)}</td><td class="num">—</td></tr>
           <tr><td>Base de cálculo</td><td class="num">${formatarReais(r.real.base)}</td><td class="num">${r.presumido.cabivel ? formatarReais(r.presumido.base) : 'não cabe'}</td></tr>
           ${linhasMemoria(r)}
